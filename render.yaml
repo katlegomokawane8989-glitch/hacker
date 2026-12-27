@@ -16,3 +16,5 @@ services:
         value: "-"
       - key: WHATSAPP_ADMIN_NUMBERS
         sync: false
+      - key: WHATSAPP_PHONE_NUMBER
+        sync: false
