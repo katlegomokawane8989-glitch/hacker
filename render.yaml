@@ -1,0 +1,18 @@
+services:
+  - type: worker
+    name: katlego-whatsapp-bot
+    runtime: node
+    plan: starter
+    buildCommand: npm ci
+    startCommand: node Sakura.js
+    disk:
+      name: whatsapp-session
+      mountPath: /opt/render/project/src/auth_info_baileys
+      sizeGB: 1
+    envVars:
+      - key: BOT_PLATFORM
+        value: whatsapp
+      - key: BOT_PREFIX
+        value: "-"
+      - key: WHATSAPP_ADMIN_NUMBERS
+        sync: false

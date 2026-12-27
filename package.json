@@ -1,7 +1,7 @@
 {
 	"name": "goat-bot-v2",
 	"version": "1.5.35",
-	"description": "A simple Bot chat messenger using personal account. Made by NTKhang.",
+	"description": "A chat bot for WhatsApp Web with QR pairing and a prefix-based command interface.",
 	"main": "index.js",
 	"engines": {
 		"node": "20.x",
@@ -9,6 +9,7 @@
 	},
 	"dependencies": {
 		"@distube/ytdl-core": "^4.13.3",
+		"@whiskeysockets/baileys": "^7.3.1",
 		"axios": "^1.4.0",
 		"bcrypt": "^5.0.1",
 		"bluebird": "^3.7.2",
@@ -42,6 +43,7 @@
 		"passport-local": "^1.0.0",
 		"path": "^0.12.7",
 		"qrcode-reader": "^1.0.4",
+		"qrcode-terminal": "^0.12.0",
 		"qs": "^6.11.0",
 		"request": "^2.88.2",
 		"searchitunes": "^2.5.4",
@@ -57,7 +59,8 @@
 	"scripts": {
 		"start": "set NODE_ENV=&& node index.js",
 		"dev": "set NODE_ENV=development&& node index.js",
-		"prod": "set NODE_ENV=production&& node index.js"
+		"prod": "set NODE_ENV=production&& node index.js",
+		"test": "node --test"
 	},
 	"author": "NTKhang",
 	"license": "MIT",

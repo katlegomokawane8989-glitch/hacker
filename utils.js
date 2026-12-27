@@ -9,34 +9,42 @@ const agent = new https.Agent({
 const moment = require("moment-timezone");
 const mimeDB = require("mime-db");
 const _ = require("lodash");
-const { google } = require("googleapis");
 const ora = require("ora");
 const log = require("./logger/log.js");
 const { isHexColor, colors } = require("./func/colors.js");
 const Prism = require("./func/prism.js");
 
 const { config } = global.GoatBot;
-const { gmailAccount } = config.credentials;
+const isWhatsApp = (process.env.BOT_PLATFORM || "whatsapp").toLowerCase() === "whatsapp";
+const { gmailAccount = {} } = config.credentials || {};
 const { clientId, clientSecret, refreshToken, apiKey: googleApiKey } = gmailAccount;
-if (!clientId) {
+if (!clientId && !isWhatsApp) {
 	log.err("CREDENTIALS", `Please provide a valid clientId in file ${path.normalize(global.client.dirConfig)}`);
 	process.exit();
 }
-if (!clientSecret) {
+if (!clientSecret && !isWhatsApp) {
 	log.err("CREDENTIALS", `Please provide a valid clientSecret in file ${path.normalize(global.client.dirConfig)}`);
 	process.exit();
 }
-if (!refreshToken) {
+if (!refreshToken && !isWhatsApp) {
 	log.err("CREDENTIALS", `Please provide a valid refreshToken in file ${path.normalize(global.client.dirConfig)}`);
 	process.exit();
 }
 
-const oauth2ClientForGGDrive = new google.auth.OAuth2(clientId, clientSecret, "https://developers.google.com/oauthplayground");
-oauth2ClientForGGDrive.setCredentials({ refresh_token: refreshToken });
-const driveApi = google.drive({
-	version: 'v3',
-	auth: oauth2ClientForGGDrive
-});
+const google = isWhatsApp ? null : require("googleapis").google;
+const oauth2ClientForGGDrive = google
+	? new google.auth.OAuth2(clientId, clientSecret, "https://developers.google.com/oauthplayground")
+	: null;
+oauth2ClientForGGDrive?.setCredentials({ refresh_token: refreshToken });
+const driveApi = google
+	? google.drive({ version: 'v3', auth: oauth2ClientForGGDrive })
+	: null;
+
+function requireDriveApi() {
+	if (!driveApi)
+		throw new Error("Google Drive features require Facebook mode and valid Google credentials.");
+	return driveApi;
+}
 const word = [
 	'A', 'Á', 'À', 'Ả', 'Ã', 'Ạ', 'a', 'á', 'à', 'ả', 'ã', 'ạ',
 	'Ă', 'Ắ', 'Ằ', 'Ẳ', 'Ẵ', 'Ặ', 'ă', 'ắ', 'ằ', 'ẳ', 'ẵ', 'ặ',
@@ -798,9 +806,10 @@ const drive = {
 			file = mimeType;
 			mimeType = undefined;
 		}
+		const api = requireDriveApi();
 		let response;
 		try {
-			response = (await driveApi.files.create({
+			response = (await api.files.create({
 				resource: {
 					name: fileName,
 					parents: [this.parentID]
@@ -822,8 +831,9 @@ const drive = {
 	async deleteFile(id) {
 		if (!id || typeof id !== "string")
 			throw new Error('The first argument (id) must be a string');
+		const api = requireDriveApi();
 		try {
-			await driveApi.files.delete({
+			await api.files.delete({
 				fileId: id
 			});
 			return true;
@@ -847,7 +857,8 @@ const drive = {
 		if (typeof responseType !== "string")
 			throw new Error('The second argument (responseType) must be a string');
 
-		const response = await driveApi.files.get({
+		const api = requireDriveApi();
+		const response = await api.files.get({
 			fileId: id,
 			alt: 'media'
 		}, {
@@ -872,8 +883,9 @@ const drive = {
 		const { fileNames: tempFileNames } = global.temp.filesOfGoogleDrive;
 		if (tempFileNames[id])
 			return tempFileNames[id];
+		const api = requireDriveApi();
 		try {
-			const { data: response } = await driveApi.files.get({
+			const { data: response } = await api.files.get({
 				fileId: id,
 				fields: "name"
 			});
@@ -888,8 +900,9 @@ const drive = {
 	async makePublic(id) {
 		if (!id || typeof id !== "string")
 			throw new Error('The first argument (id) must be a string');
+		const api = requireDriveApi();
 		try {
-			await driveApi.permissions.create({
+			await api.permissions.create({
 				fileId: id,
 				requestBody: {
 					role: 'reader',
@@ -908,20 +921,21 @@ const drive = {
 	async checkAndCreateParentFolder(folderName) {
 		if (!folderName || typeof folderName !== "string")
 			throw new Error('The first argument (folderName) must be a string');
+		const api = requireDriveApi();
 		let parentID;
-		const { data: findParentFolder } = await driveApi.files.list({
+		const { data: findParentFolder } = await api.files.list({
 			q: `name="${folderName}" and mimeType="application/vnd.google-apps.folder" and trashed=false`,
 			fields: '*'
 		});
 		const parentFolder = findParentFolder.files.find(i => i.ownedByMe);
 		if (!parentFolder) {
-			const { data } = await driveApi.files.create({
+			const { data } = await api.files.create({
 				requestBody: {
 					name: folderName,
 					mimeType: 'application/vnd.google-apps.folder'
 				}
 			});
-			await driveApi.permissions.create({
+			await api.permissions.create({
 				fileId: data.id,
 				requestBody: {
 					role: 'reader',
@@ -931,7 +945,7 @@ const drive = {
 			parentID = data.id;
 		}
 		else if (!parentFolder.shared) {
-			await driveApi.permissions.create({
+			await api.permissions.create({
 				fileId: parentFolder.id,
 				requestBody: {
 					role: 'reader',
