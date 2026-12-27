@@ -1,0 +1,210 @@
+const fs = require("fs");
+const path = require("path");
+const qrcode = require("qrcode-terminal");
+const { log } = global.utils;
+
+const authDirectory = path.join(process.cwd(), "auth_info_baileys");
+const adminsFile = path.join(authDirectory, "admins.json");
+const prefix = global.GoatBot.config.prefix;
+const startedAt = Date.now();
+
+function phoneNumber(value) {
+	return String(value || "").replace(/@s\.whatsapp\.net$/, "").replace(/\D/g, "");
+}
+
+function loadAdmins() {
+	const configured = (process.env.WHATSAPP_ADMIN_NUMBERS || "")
+		.split(",")
+		.map(phoneNumber)
+		.filter(Boolean);
+
+	if (!fs.existsSync(adminsFile))
+		return new Set(configured);
+
+	const saved = JSON.parse(fs.readFileSync(adminsFile, "utf8"));
+	if (!Array.isArray(saved) || saved.some(number => typeof number !== "string"))
+		throw new Error(`${adminsFile} must contain a JSON array of phone numbers`);
+
+	return new Set([...configured, ...saved.map(phoneNumber)].filter(Boolean));
+}
+
+function saveAdmins(admins) {
+	fs.mkdirSync(authDirectory, { recursive: true });
+	fs.writeFileSync(adminsFile, `${JSON.stringify([...admins].sort(), null, 2)}\n`);
+}
+
+function messageText(message, normalizeMessageContent) {
+	const content = normalizeMessageContent(message.message);
+	if (!content)
+		return "";
+
+	return content.conversation
+		|| content.extendedTextMessage?.text
+		|| content.imageMessage?.caption
+		|| content.videoMessage?.caption
+		|| content.documentMessage?.caption
+		|| content.buttonsResponseMessage?.selectedDisplayText
+		|| content.listResponseMessage?.title
+		|| "";
+}
+
+function getSenderNumbers(message) {
+	const key = message.key;
+	const senderIds = [
+		phoneNumber(key.participant),
+		phoneNumber(key.senderPn)
+	];
+	if (!key.remoteJid?.endsWith("@g.us"))
+		senderIds.push(phoneNumber(key.remoteJid));
+	return [...new Set(senderIds.filter(Boolean))];
+}
+
+async function handleMessage(socket, message, normalizeMessageContent, admins) {
+	const chat = message.key.remoteJid;
+	if (!chat || message.key.fromMe || message.message?.protocolMessage)
+		return;
+
+	const text = messageText(message, normalizeMessageContent).trim();
+	if (text === prefix) {
+		await socket.sendMessage(chat, {
+			text: "You have typed my prefix command, please use menu to use Katlego Bot V2."
+		}, { quoted: message });
+		return;
+	}
+
+	if (!text.startsWith(prefix))
+		return;
+
+	const [command = "", ...args] = text.slice(prefix.length).trim().split(/\s+/);
+	const name = command.toLowerCase();
+	const senderNumbers = getSenderNumbers(message);
+	const isAdmin = senderNumbers.some(number => admins.has(number));
+	let response;
+
+	switch (name) {
+		case "menu":
+		case "help":
+			response = [
+				"Katlego Bot V2 — WhatsApp commands",
+				`${prefix}menu — show this menu`,
+				`${prefix}help — show this menu`,
+				`${prefix}ping — check whether the bot is online`,
+				`${prefix}admin list — list bot admins`,
+				`${prefix}admin add <phone> — add a bot admin`,
+				`${prefix}admin remove <phone> — remove a bot admin`,
+				"",
+				"More commands are being migrated from the Facebook version."
+			].join("\n");
+			break;
+		case "ping":
+			response = `Pong! Uptime: ${Math.floor((Date.now() - startedAt) / 1000)}s`;
+			break;
+		case "admin":
+			if (!isAdmin) {
+				response = "Only a configured bot admin can manage admins.";
+				break;
+			}
+
+			if (args[0] === "list") {
+				response = admins.size
+					? `Bot admins:\n${[...admins].sort().map(number => `+${number}`).join("\n")}`
+					: "No bot admins are configured.";
+				break;
+			}
+
+			if (["add", "remove"].includes(args[0]) && args[1]) {
+				const number = phoneNumber(args[1]);
+				if (!number) {
+					response = "Provide a valid phone number with country code.";
+					break;
+				}
+				if (args[0] === "remove" && (process.env.WHATSAPP_ADMIN_NUMBERS || "")
+					.split(",").map(phoneNumber).includes(number)) {
+					response = `+${number} is configured in WHATSAPP_ADMIN_NUMBERS and cannot be removed here.`;
+					break;
+				}
+				if (args[0] === "add")
+					admins.add(number);
+				else
+					admins.delete(number);
+				saveAdmins(admins);
+				response = args[0] === "add"
+					? `Added +${number} as a bot admin.`
+					: `Removed +${number} from the bot admins.`;
+				break;
+			}
+
+			response = `Usage: ${prefix}admin list | add <phone> | remove <phone>`;
+			break;
+		case "":
+			return;
+		default:
+			response = `That command is not available on WhatsApp yet. Send ${prefix}menu to see migrated commands.`;
+	}
+
+	await socket.sendMessage(chat, { text: response }, { quoted: message });
+}
+
+async function startWhatsApp() {
+	const baileys = await import("@whiskeysockets/baileys");
+	const {
+		default: makeWASocket,
+		DisconnectReason,
+		useMultiFileAuthState,
+		normalizeMessageContent
+	} = baileys;
+	const admins = loadAdmins();
+	const { state, saveCreds } = await useMultiFileAuthState(authDirectory);
+	const socket = makeWASocket({
+		auth: state,
+		printQRInTerminal: false
+	});
+
+	socket.ev.on("creds.update", saveCreds);
+	socket.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
+		if (qr) {
+			console.log("\nScan this QR code in WhatsApp > Linked devices > Link a device:\n");
+			qrcode.generate(qr, { small: true });
+		}
+
+		if (connection === "open") {
+			log.info("WHATSAPP", `Connected as ${socket.user?.id || "WhatsApp account"}`);
+			global.GoatBot.botID = socket.user?.id || null;
+		}
+		else if (connection === "close") {
+			const statusCode = lastDisconnect?.error?.output?.statusCode;
+			if (statusCode === DisconnectReason.loggedOut) {
+				log.err("WHATSAPP", "WhatsApp logged out. Remove the saved session and restart to pair again.");
+				return;
+			}
+			log.warn("WHATSAPP", "Connection closed; reconnecting in 5 seconds.");
+			setTimeout(() => startWhatsApp().catch(err => log.err("WHATSAPP", "Reconnect failed", err)), 5000);
+		}
+	});
+	socket.ev.on("messages.upsert", async ({ messages, type }) => {
+		if (type !== "notify")
+			return;
+		for (const message of messages) {
+			try {
+				await handleMessage(socket, message, normalizeMessageContent, admins);
+			}
+			catch (err) {
+				log.err("WHATSAPP", "Failed to handle an incoming message", err);
+			}
+		}
+	});
+
+	if (admins.size === 0)
+		log.warn("WHATSAPP", "No admins configured. Set WHATSAPP_ADMIN_NUMBERS before using admin management commands.");
+}
+
+module.exports = async function () {
+	try {
+		await startWhatsApp();
+	}
+	catch (err) {
+		log.err("WHATSAPP", "Could not start WhatsApp connection", err);
+		process.exitCode = 1;
+	}
+};
+module.exports.handleMessage = handleMessage;

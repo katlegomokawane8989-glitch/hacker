@@ -20,17 +20,18 @@
 process.on('unhandledRejection', error => console.log(error));
 process.on('uncaughtException', error => console.log(error));
 
-const axios = require("axios");
 const fs = require("fs-extra");
-const google = require("googleapis").google;
-const nodemailer = require("nodemailer");
 const { execSync } = require('child_process');
 const log = require('./logger/log.js');
 const path = require("path");
 
 process.env.BLUEBIRD_W_FORGOTTEN_RETURN = 0;
 
-function getConfigPath(baseName, ext = ".json") {
+const platform = (process.env.BOT_PLATFORM || "whatsapp").toLowerCase();
+if (platform !== "whatsapp" && platform !== "facebook")
+	throw new Error(`Unsupported BOT_PLATFORM "${platform}". Use "whatsapp" or "facebook".`);
+
+function getConfigPath(baseName, ext = ".json", required = true) {
 	try {
 		const devPath = path.join(__dirname, `${baseName}.dev${ext}`);
 		const normalPath = path.join(__dirname, `${baseName}${ext}`);
@@ -41,6 +42,8 @@ function getConfigPath(baseName, ext = ".json") {
 			console.log(`⚙️ Loaded ${baseName}${ext}`);
 			return normalPath;
 		} else {
+			if (!required)
+				return null;
 			throw new Error(`❌ Missing ${baseName}${ext} or ${baseName}.dev${ext}`);
 		}
 	} catch (err) {
@@ -64,11 +67,11 @@ function validJSON(pathDir) {
 	}
 }
 
-const dirConfig = getConfigPath("config", ".json");
-const dirConfigCommands = getConfigPath("configCommands", ".json");
-const dirAccount = getConfigPath("account", ".txt");
+const dirConfig = getConfigPath("config", ".json", platform === "facebook");
+const dirConfigCommands = getConfigPath("configCommands", ".json", platform === "facebook");
+const dirAccount = platform === "facebook" ? getConfigPath("account", ".txt") : null;
 
-for (const pathDir of [dirConfig, dirConfigCommands]) {
+for (const pathDir of [dirConfig, dirConfigCommands].filter(Boolean)) {
 	try {
 		validJSON(pathDir);
 	}
@@ -78,10 +81,28 @@ for (const pathDir of [dirConfig, dirConfigCommands]) {
 	}
 }
 
-const config = require(dirConfig);
+const config = dirConfig ? require(dirConfig) : {
+	prefix: "-",
+	language: "en",
+	antiInbox: false,
+	adminBot: [],
+	developer: [],
+	vipuser: [],
+	whiteListMode: { enable: false, whiteListIds: [] },
+	autoRestart: { time: null }
+};
+if (platform === "whatsapp")
+	config.prefix = process.env.BOT_PREFIX || "-";
 if (config.whiteListMode?.whiteListIds && Array.isArray(config.whiteListMode.whiteListIds))
 	config.whiteListMode.whiteListIds = config.whiteListMode.whiteListIds.map(id => id.toString());
-const configCommands = require(dirConfigCommands);
+const configCommands = dirConfigCommands ? require(dirConfigCommands) : {
+	commandBanned: [],
+	commandUnload: [],
+	commandEventUnload: [],
+	envCommands: {},
+	envEvents: {},
+	envGlobal: {}
+};
 
 global.GoatBot = {
 	startTime: Date.now() - process.uptime() * 1000,
@@ -138,7 +159,7 @@ global.client = {
 		creatingDashBoardData: [],
 		creatingGlobalData: []
 	},
-	commandBanned: configCommands.commandBanned
+	commandBanned: configCommands.commandBanned || []
 };
 
 const utils = require("./utils.js");
@@ -188,8 +209,10 @@ const watchAndReloadConfig = (dir, type, prop, logName) => {
 	});
 };
 
-watchAndReloadConfig(dirConfigCommands, 'change', 'configCommands', 'CONFIG COMMANDS');
-watchAndReloadConfig(dirConfig, 'change', 'config', 'CONFIG');
+if (dirConfigCommands)
+	watchAndReloadConfig(dirConfigCommands, 'change', 'configCommands', 'CONFIG COMMANDS');
+if (dirConfig)
+	watchAndReloadConfig(dirConfig, 'change', 'config', 'CONFIG');
 
 global.GoatBot.envGlobal = global.GoatBot.configCommands.envGlobal;
 global.GoatBot.envCommands = global.GoatBot.configCommands.envCommands;
@@ -217,6 +240,14 @@ if (config.autoRestart) {
 }
 
 (async () => {
+	if (platform === "whatsapp") {
+		await require("./bot/login/whatsapp.js")();
+		return;
+	}
+
+	const axios = require("axios");
+	const google = require("googleapis").google;
+	const nodemailer = require("nodemailer");
 	const { gmailAccount } = config.credentials;
 	const { email, clientId, clientSecret, refreshToken } = gmailAccount;
 	const OAuth2 = google.auth.OAuth2;

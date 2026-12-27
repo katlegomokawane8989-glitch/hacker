@@ -1,9 +1,9 @@
 <img src="https://i.imgur.com/Mv9WchC.jpeg" alt="banner">
-<h1 align="center"><img src="./dashboard/images/logo-non-bg.png" width="22px"> Goat Bot V2 - Bot Chat Messenger</h1>
+<h1 align="center"><img src="./dashboard/images/logo-non-bg.png" width="22px"> Katlego Bot V2 - WhatsApp Chat Bot</h1>
 
 <p align="center">
-	<a href="https://nodejs.org/dist/v16.20.0">
-		<img src="https://img.shields.io/badge/Nodejs%20Support-16.x-brightgreen.svg?style=flat-square" alt="Nodejs Support v16.x">
+	<a href="https://nodejs.org/en/download">
+		<img src="https://img.shields.io/badge/Nodejs%20Support-20.x-brightgreen.svg?style=flat-square" alt="Nodejs Support v20.x">
 	</a>
   <img alt="size" src="https://img.shields.io/github/repo-size/ntkhang03/Goat-Bot-V2.svg?style=flat-square&label=size">
   <img alt="code-version" src="https://img.shields.io/badge/dynamic/json?color=brightgreen&label=code%20version&prefix=v&query=%24.version&url=https://github.com/ntkhang03/Goat-Bot-V2/raw/main/package.json&style=flat-square">
@@ -39,13 +39,24 @@
 | 4     | 👨‍💻    | System Developer     | Full control of the bot system |
 
 ## 📝 **Note**
-- This is a messenger chat bot using a personal account, using an [unofficial api](https://github.com/ntkhang03/fb-chat-api/blob/master/DOCS.md) ([Origin here](https://github.com/Schmavery/facebook-chat-api)) and this may lead to facebook account being locked due to spam or other reasons. 
-- So, I recommend using a clone account (one that you're willing to throw away at any time)
+- WhatsApp mode uses an unofficial WhatsApp Web integration and may lead to account restrictions. It is not affiliated with WhatsApp.
+- Use a separate account and avoid unsolicited or bulk messages.
+- The optional Facebook mode uses an unofficial Facebook API and may also lead to account restrictions.
 - ***I am not responsible for any problems that may arise from using this bot.***
 
+## WhatsApp mode
+
+WhatsApp Web mode is now the default. It does not require Facebook's `account.dev.txt`/`account.txt`; it reads `config.dev.json` or `config.json` when present and uses WhatsApp-safe defaults if neither exists. Run `npm install` and `npm start`, then scan the QR code in WhatsApp under **Linked devices → Link a device**. The linked-device session is saved in `auth_info_baileys/`; keep this directory private and do not share it.
+
+Set `WHATSAPP_ADMIN_NUMBERS` to one or more administrator phone numbers with country codes, separated by commas (for example, `WHATSAPP_ADMIN_NUMBERS=27123456789`). These are the initial bot admins. In WhatsApp, use `-` for the prefix; sending `-` by itself shows a reminder to use `-menu`. The currently migrated commands are `-menu`, `-help`, `-ping`, and `-admin list|add|remove`. Admin changes are saved alongside the linked-device session.
+
+For Render, deploy this repository using the included `render.yaml` Blueprint. It runs as a background worker and mounts a persistent disk for the linked-device session and admin list. Set `WHATSAPP_ADMIN_NUMBERS` in the Render dashboard when prompted. A persistent disk requires a paid Render instance.
+
+This is an unofficial WhatsApp Web integration and is not affiliated with WhatsApp. Use it responsibly and avoid unsolicited or bulk messages. Most of the existing commands still depend on Facebook-specific APIs and are not available in WhatsApp mode yet; they are being migrated incrementally. Set `BOT_PLATFORM=facebook` to use the legacy Facebook login instead.
+
 ## 🚧 **Requirement**
-- Node.js 16.x [Download](https://nodejs.org/dist/v16.20.0) | [Home](https://nodejs.org/en/download/) | [Other versions](https://nodejs.org/en/download/releases/)
-- Knowledge of **programming**, javascript, nodejs, unofficial facebook api
+- Node.js 20.x [Download](https://nodejs.org/en/download/) | [Other versions](https://nodejs.org/en/download/releases/)
+- Knowledge of **programming**, JavaScript, Node.js, and the platform APIs used by the bot
 
 ## 📝 **Tutorial**
 Tutorial has been uploaded on YouTube
