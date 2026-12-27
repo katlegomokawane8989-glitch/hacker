@@ -12,7 +12,7 @@ global.utils = {
 };
 global.GoatBot = { config: { prefix: "-" } };
 
-const { handleMessage, configuredPhoneNumber } = require("../bot/login/whatsapp");
+const { handleMessage, configuredPhoneNumber, reconnectDelay } = require("../bot/login/whatsapp");
 const normalizeMessageContent = message => message;
 
 function createSocket() {
@@ -39,10 +39,17 @@ test("WhatsApp pairing uses the configured number or the built-in fallback", () 
 		process.env.WHATSAPP_PHONE_NUMBER = previous;
 });
 
+test("WhatsApp reconnect delay backs off and caps at five minutes", () => {
+	assert.equal(reconnectDelay(0), 5000);
+	assert.equal(reconnectDelay(1), 10000);
+	assert.equal(reconnectDelay(2), 20000);
+	assert.equal(reconnectDelay(10), 5 * 60 * 1000);
+});
+
 test("a bare prefix replies with the menu reminder", async () => {
 	const socket = createSocket();
 	const message = {
-		key: { remoteJid: "27123456789@s.whatsapp.net" },
+		key: { remoteJid: "27123456789@s.whatsapp.net", fromMe: true },
 		message: { conversation: "-" }
 	};
 
@@ -60,6 +67,12 @@ test("the prefix dispatches the ping command and ignores ordinary chat", async (
 	};
 
 	await handleMessage(socket, { ...baseMessage, message: { conversation: "hello" } }, normalizeMessageContent, new Set());
+	assert.equal(socket.sent.length, 0);
+
+	await handleMessage(socket, {
+		key: { ...baseMessage.key, fromMe: true },
+		message: { conversation: "-ping" }
+	}, normalizeMessageContent, new Set());
 	assert.equal(socket.sent.length, 0);
 
 	await handleMessage(socket, { ...baseMessage, message: { conversation: "-ping" } }, normalizeMessageContent, new Set());
