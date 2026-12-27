@@ -12,7 +12,13 @@ global.utils = {
 };
 global.GoatBot = { config: { prefix: "-" } };
 
-const { handleMessage, configuredPhoneNumber, reconnectDelay } = require("../bot/login/whatsapp");
+const {
+	handleMessage,
+	handleGroupParticipantsUpdate,
+	handleStatusMessage,
+	configuredPhoneNumber,
+	reconnectDelay
+} = require("../bot/login/whatsapp");
 const normalizeMessageContent = message => message;
 
 function createSocket() {
@@ -56,7 +62,7 @@ test("a bare prefix replies with the menu reminder", async () => {
 	await handleMessage(socket, message, normalizeMessageContent, new Set());
 
 	assert.equal(socket.sent.length, 1);
-	assert.equal(socket.sent[0][1].text, "You have typed my prefix command, please use menu to use Katlego Bot V2.");
+	assert.match(socket.sent[0][1].text, /-menu to see WhatsApp commands/);
 	assert.equal(socket.sent[0][2].quoted, message);
 });
 
@@ -77,6 +83,223 @@ test("the prefix dispatches the ping command and ignores ordinary chat", async (
 
 	await handleMessage(socket, { ...baseMessage, message: { conversation: "-ping" } }, normalizeMessageContent, new Set());
 	assert.match(socket.sent[0][1].text, /^Pong! Uptime: \d+s$/);
+});
+
+test("menu/help alias lists only WhatsApp commands and their supported aliases", async () => {
+	const socket = createSocket();
+	const message = {
+		key: { remoteJid: "27123456789@s.whatsapp.net" },
+		message: { conversation: "-menu" }
+	};
+
+	await handleMessage(socket, message, normalizeMessageContent, new Set());
+
+	assert.match(socket.sent[0][1].text, /-help \[command\].*\(alias: menu\)/);
+	assert.match(socket.sent[0][1].text, /-ping/);
+	assert.match(socket.sent[0][1].text, /-admin list \| add <phone> \| remove <phone>/);
+	assert.match(socket.sent[0][1].text, /-uid \[@mention\]/);
+	assert.match(socket.sent[0][1].text, /-statusreact <on\|off\|status> \[emoji\]/);
+	assert.equal(socket.sent[0][1].text.split("\n").length, 25);
+	assert.doesNotMatch(socket.sent[0][1].text, /More commands are being migrated/);
+});
+
+test("help shows command details and unknown commands are not advertised as available", async () => {
+	const socket = createSocket();
+	const baseMessage = { key: { remoteJid: "27123456789@s.whatsapp.net" } };
+
+	await handleMessage(socket, {
+		...baseMessage,
+		message: { conversation: "-help ping" }
+	}, normalizeMessageContent, new Set());
+	assert.match(socket.sent[0][1].text, /Usage: -ping/);
+
+	await handleMessage(socket, {
+		...baseMessage,
+		message: { conversation: "-spotify" }
+	}, normalizeMessageContent, new Set());
+	assert.match(socket.sent[1][1].text, /not available on WhatsApp/);
+});
+
+test("uid returns WhatsApp JIDs for the sender and mentioned users", async () => {
+	const socket = createSocket();
+	const baseMessage = {
+		key: {
+			remoteJid: "120363012345678901@g.us",
+			participant: "15551234567@s.whatsapp.net"
+		}
+	};
+
+	await handleMessage(socket, {
+		...baseMessage,
+		message: { conversation: "-uid" }
+	}, normalizeMessageContent, new Set());
+	assert.match(socket.sent[0][1].text, /15551234567@s\.whatsapp\.net/);
+
+	await handleMessage(socket, {
+		...baseMessage,
+		message: {
+			extendedTextMessage: {
+				text: "-uid @Jane",
+				contextInfo: { mentionedJid: ["15557654321@s.whatsapp.net"] }
+			}
+		}
+	}, normalizeMessageContent, new Set());
+	assert.match(socket.sent[1][1].text, /15557654321@s\.whatsapp\.net/);
+
+	await handleMessage(socket, {
+		...baseMessage,
+		message: {
+			extendedTextMessage: {
+				text: "-uid",
+				contextInfo: {
+					participant: "15559876543@s.whatsapp.net",
+					quotedMessage: { conversation: "quoted message" }
+				}
+			}
+		}
+	}, normalizeMessageContent, new Set());
+	assert.match(socket.sent[2][1].text, /15559876543@s\.whatsapp\.net/);
+});
+
+test("group-add notification privately reports who added the bot to WhatsApp admins", async () => {
+	const socket = createSocket();
+	socket.user = { id: "15550000000:2@s.whatsapp.net" };
+	socket.groupMetadata = async () => ({ subject: "Example group" });
+
+	await handleGroupParticipantsUpdate(socket, {
+		id: "120363012345678901@g.us",
+		action: "add",
+		author: "15551111111@s.whatsapp.net",
+		participants: ["15550000000@s.whatsapp.net"]
+	}, new Set(["15559999999"]));
+
+	assert.equal(socket.sent.length, 1);
+	assert.equal(socket.sent[0][0], "15559999999@s.whatsapp.net");
+	assert.match(socket.sent[0][1].text, /Group: Example group/);
+	assert.match(socket.sent[0][1].text, /Added by: 15551111111@s\.whatsapp\.net/);
+});
+
+test("group-add notifications ignore events that do not add the bot", async () => {
+	const socket = createSocket();
+	socket.user = { id: "15550000000@s.whatsapp.net" };
+
+	await handleGroupParticipantsUpdate(socket, {
+		id: "120363012345678901@g.us",
+		action: "add",
+		author: "15551111111@s.whatsapp.net",
+		participants: ["15552222222@s.whatsapp.net"]
+	}, new Set(["15559999999"]));
+
+	assert.equal(socket.sent.length, 0);
+});
+
+test("status reactions send one configured reaction per other person's status", async () => {
+	const socket = createSocket();
+	socket.user = { id: "15550000000:2@s.whatsapp.net" };
+	const reactedStatusIds = new Set();
+	const status = {
+		key: {
+			remoteJid: "status@broadcast",
+			participant: "15551111111@s.whatsapp.net",
+			id: "status-message-1",
+			fromMe: false
+		},
+		message: { imageMessage: {} }
+	};
+
+	assert.equal(await handleStatusMessage(socket, status, { enabled: true, emoji: "🔥" }, reactedStatusIds), true);
+	assert.equal(socket.sent[0][0], "status@broadcast");
+	assert.equal(socket.sent[0][1].react.text, "🔥");
+	assert.equal(socket.sent[0][1].react.key, status.key);
+	assert.deepEqual(socket.sent[0][2].statusJidList, ["15551111111@s.whatsapp.net"]);
+	assert.equal(await handleStatusMessage(socket, status, { enabled: true, emoji: "🔥" }, reactedStatusIds), false);
+
+	const ownStatus = {
+		...status,
+		key: { ...status.key, participant: "15550000000@s.whatsapp.net", id: "own-status" }
+	};
+	assert.equal(await handleStatusMessage(socket, ownStatus, { enabled: true, emoji: "🔥" }, reactedStatusIds), false);
+	assert.equal(await handleStatusMessage(socket, status, { enabled: false, emoji: "🔥" }, new Set()), false);
+	assert.equal(socket.sent.length, 1);
+});
+
+test("statusreact command lets configured admins persist the auto-reaction setting", async () => {
+	const socket = createSocket();
+	const settings = { enabled: false, emoji: "❤️" };
+	let persisted;
+	const message = {
+		key: { remoteJid: "15559999999@s.whatsapp.net" },
+		message: { conversation: "-statusreact on 🔥" }
+	};
+
+	await handleMessage(socket, message, normalizeMessageContent, new Set(["15559999999"]), settings, next => {
+		persisted = next;
+	});
+	assert.deepEqual(settings, { enabled: true, emoji: "🔥" });
+	assert.deepEqual(persisted, settings);
+	assert.match(socket.sent[0][1].text, /reactions are on \(🔥\)/);
+
+	await handleMessage(socket, {
+		...message,
+		message: { conversation: "-statusreact off" }
+	}, normalizeMessageContent, new Set(["15559999999"]), settings, next => {
+		persisted = next;
+	});
+	assert.equal(settings.enabled, false);
+	assert.match(socket.sent[1][1].text, /reactions are off/);
+});
+
+test("the additional WhatsApp commands execute and validate their inputs", async () => {
+	const socket = createSocket();
+	const send = async (command, chat = "27123456789@s.whatsapp.net") => {
+		await handleMessage(socket, {
+			key: { remoteJid: chat },
+			message: { conversation: `-${command}` }
+		}, normalizeMessageContent, new Set());
+		return socket.sent.at(-1);
+	};
+
+	assert.match((await send("about"))[1].text, /Platform: WhatsApp/);
+	assert.match((await send("uptime"))[1].text, /^Uptime: \d+h \d+m \d+s$/);
+	assert.ok((await send("time UTC"))[1].text.length > 0);
+	assert.ok((await send("date UTC"))[1].text.length > 0);
+	assert.equal((await send("calc 2 * (3 + 4)"))[1].text, "14");
+	assert.match((await send("calc process.exit()"))[1].text, /Use only numbers/);
+	assert.match((await send("choose red | blue"))[1].text, /^I choose: (red|blue)$/);
+	assert.match((await send("coin"))[1].text, /^(Heads|Tails)$/);
+	assert.match((await send("dice 2 6"))[1].text, /^Rolls: \d+, \d+\nTotal: \d+$/);
+	assert.equal((await send("reverse hello"))[1].text, "olleh");
+	assert.equal((await send("upper hello world"))[1].text, "HELLO WORLD");
+	assert.equal((await send("lower HELLO WORLD"))[1].text, "hello world");
+	assert.equal((await send("count hello world"))[1].text, "Characters: 11\nWords: 2\nLines: 1");
+	assert.equal((await send("base64 encode hello"))[1].text, "aGVsbG8=");
+	assert.equal((await send("base64 decode aGVsbG8="))[1].text, "hello");
+	assert.match((await send("base64 decode !!!"))[1].text, /valid UTF-8 Base64/);
+	assert.equal((await send("echo hello WhatsApp"))[1].text, "hello WhatsApp");
+	assert.match((await send("joke"))[1].text, /[?.]/);
+	assert.match((await send("random 5 5"))[1].text, /^5$/);
+
+	socket.groupMetadata = async () => ({
+		subject: "Test group",
+		owner: "15550000000@s.whatsapp.net",
+		participants: [
+			{ id: "15550000000@s.whatsapp.net", notify: "Owner" },
+			{ id: "15551111111@s.whatsapp.net", notify: "Member" }
+		]
+	});
+	assert.match((await send("groupinfo", "120363012345678901@g.us"))[1].text, /Group: Test group/);
+	assert.match((await send("members", "120363012345678901@g.us"))[1].text, /Member — 15551111111@s\.whatsapp\.net/);
+	const poll = await send("poll Lunch? | Pizza | Salad", "120363012345678901@g.us");
+	assert.equal(poll[1].poll.name, "Lunch?");
+	assert.deepEqual(poll[1].poll.values, ["Pizza", "Salad"]);
+
+	assert.match((await send("groupinfo"))[1].text, /only be used in a WhatsApp group/);
+	assert.match((await send("poll Lunch? | Pizza", "120363012345678901@g.us"))[1].text, /2-12 unique options/);
+});
+
+test("shared help command declares menu as an alias", () => {
+	const helpCommand = require("../scripts/cmds/help");
+	assert.deepEqual(helpCommand.config.aliases, ["menu"]);
 });
 
 test("WhatsApp startup does not require Facebook dev config or account files", () => {
