@@ -9,8 +9,8 @@ module.exports = {
 		countDown: 5,
 		role: 0,
 		description: {
-			vi: "Xem user id facebook của người dùng",
-			en: "View facebook user id of user"
+			vi: "Xem ID của người dùng",
+			en: "View a user's platform ID"
 		},
 		category: "info",
 		guide: {
@@ -35,6 +35,19 @@ module.exports = {
 	},
 
 	onStart: async function ({ message, event, args, getLang }) {
+		if (event.isWhatsApp) {
+			const formatIds = ids => [...new Set((ids || []).filter(Boolean))].join("\n");
+			if (event.messageReply)
+				return message.reply(`WhatsApp UID:\n${formatIds(event.messageReply.whatsappIds || [event.messageReply.senderID])}`);
+			if (!args[0])
+				return message.reply(`Your WhatsApp UID:\n${formatIds(event.whatsappIds || [event.senderID])}`);
+
+			const mentionIds = Object.keys(event.mentions || {});
+			if (mentionIds.length)
+				return message.reply(`WhatsApp UID${mentionIds.length > 1 ? "s" : ""}:\n${mentionIds.join("\n")}`);
+			return message.reply(getLang("syntaxError"));
+		}
+
 		if (event.messageReply)
 			return message.reply(event.messageReply.senderID);
 		if (!args[0])

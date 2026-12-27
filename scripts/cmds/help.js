@@ -6,6 +6,7 @@ const { commands, aliases } = global.GoatBot;
 module.exports = {
   config: {
     name: "help",
+    aliases: ["menu"],
     version: "3.2",
     author: "NTKhang // xnil6x",
     countDown: 5,
@@ -23,7 +24,7 @@ module.exports = {
                 + "      BOT COMMAND LIST\n"
                 + "╠══════◇◆◇══════╣",
       categoryHeader: "\n   ┌──── {category} ────┐\n",
-      commandItem: "║ │ ❤️‍🩹 {name}",
+      commandItem: "║ │ ❤️‍🩹 {name}{aliases}",
       helpFooter: "║ └─────────────┘\n"
                 + "╚══════◇◆◇══════╝",
       commandInfo: "╔══════◇◆◇══════╗\n"
@@ -66,7 +67,7 @@ module.exports = {
         if (cmd.config.role > 1 && role < cmd.config.role) continue;
         const category = cmd.config.category?.toUpperCase() || "GENERAL";
         if (category === categoryArg) {
-          commandsInCategory.push({ name });
+          commandsInCategory.push({ name, aliases: cmd.config.aliases || [] });
         }
       }
 
@@ -78,7 +79,9 @@ module.exports = {
       replyMsg += this.langs.en.categoryHeader.replace(/{category}/g, categoryArg);
 
       commandsInCategory.sort((a, b) => a.name.localeCompare(b.name)).forEach(cmd => {
-        replyMsg += this.langs.en.commandItem.replace(/{name}/g, cmd.name) + "\n";
+        replyMsg += this.langs.en.commandItem
+          .replace(/{name}/g, cmd.name)
+          .replace(/{aliases}/g, cmd.aliases.length ? ` (${cmd.aliases.join(", ")})` : "") + "\n";
       });
 
       replyMsg += this.langs.en.helpFooter;
@@ -97,7 +100,7 @@ module.exports = {
         if (!categories.has(category)) {
           categories.set(category, []);
         }
-        categories.get(category).push({ name });
+        categories.get(category).push({ name, aliases: cmd.config.aliases || [] });
       }
 
       const sortedCategories = [...categories.keys()].sort();
@@ -111,7 +114,9 @@ module.exports = {
         replyMsg += this.langs.en.categoryHeader.replace(/{category}/g, category);
 
         commandsInCategory.forEach(cmd => {
-          replyMsg += this.langs.en.commandItem.replace(/{name}/g, cmd.name) + "\n";
+          replyMsg += this.langs.en.commandItem
+            .replace(/{name}/g, cmd.name)
+            .replace(/{aliases}/g, cmd.aliases.length ? ` (${cmd.aliases.join(", ")})` : "") + "\n";
         });
 
         replyMsg += this.langs.en.helpFooter;
