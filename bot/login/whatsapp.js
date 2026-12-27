@@ -8,6 +8,29 @@ const adminsFile = path.join(authDirectory, "admins.json");
 const prefix = global.GoatBot.config.prefix;
 const startedAt = Date.now();
 const defaultPhoneNumber = "27685194675";
+const reconnectBaseDelayMs = 5000;
+const reconnectMaxDelayMs = 5 * 60 * 1000;
+let reconnectTimer = null;
+let reconnectAttempts = 0;
+
+function reconnectDelay(attempt) {
+	return Math.min(reconnectBaseDelayMs * (2 ** attempt), reconnectMaxDelayMs);
+}
+
+function scheduleReconnect(startWhatsApp) {
+	if (reconnectTimer)
+		return;
+
+	const delay = reconnectDelay(reconnectAttempts++);
+	log.warn("WHATSAPP", `Connection closed; reconnecting in ${Math.ceil(delay / 1000)} seconds.`);
+	reconnectTimer = setTimeout(() => {
+		reconnectTimer = null;
+		startWhatsApp().catch(err => {
+			log.err("WHATSAPP", "Reconnect failed", err);
+			scheduleReconnect(startWhatsApp);
+		});
+	}, delay);
+}
 
 function phoneNumber(value) {
 	return String(value || "").replace(/@s\.whatsapp\.net$/, "").replace(/\D/g, "");
@@ -66,10 +89,13 @@ function getSenderNumbers(message) {
 
 async function handleMessage(socket, message, normalizeMessageContent, admins) {
 	const chat = message.key.remoteJid;
-	if (!chat || message.key.fromMe || message.message?.protocolMessage)
+	if (!chat || message.message?.protocolMessage)
 		return;
 
 	const text = messageText(message, normalizeMessageContent).trim();
+	if (message.key.fromMe && text !== prefix)
+		return;
+
 	if (text === prefix) {
 		await socket.sendMessage(chat, {
 			text: "You have typed my prefix command, please use menu to use Katlego Bot V2."
@@ -207,6 +233,11 @@ async function startWhatsApp() {
 		}
 
 		if (connection === "open") {
+			if (reconnectTimer) {
+				clearTimeout(reconnectTimer);
+				reconnectTimer = null;
+			}
+			reconnectAttempts = 0;
 			log.info("WHATSAPP", `Connected as ${socket.user?.id || "WhatsApp account"}`);
 			global.GoatBot.botID = socket.user?.id || null;
 		}
@@ -216,8 +247,7 @@ async function startWhatsApp() {
 				log.err("WHATSAPP", "WhatsApp logged out. Remove the saved session and restart to pair again.");
 				return;
 			}
-			log.warn("WHATSAPP", "Connection closed; reconnecting in 5 seconds.");
-			setTimeout(() => startWhatsApp().catch(err => log.err("WHATSAPP", "Reconnect failed", err)), 5000);
+			scheduleReconnect(startWhatsApp);
 		}
 	});
 	socket.ev.on("messages.upsert", async ({ messages, type }) => {
@@ -243,8 +273,9 @@ module.exports = async function () {
 	}
 	catch (err) {
 		log.err("WHATSAPP", "Could not start WhatsApp connection", err);
-		process.exitCode = 1;
+		scheduleReconnect(startWhatsApp);
 	}
 };
 module.exports.handleMessage = handleMessage;
 module.exports.configuredPhoneNumber = configuredPhoneNumber;
+module.exports.reconnectDelay = reconnectDelay;
