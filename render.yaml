@@ -15,7 +15,7 @@ services:
       - key: BOT_PREFIX
         value: "-"
       - key: WHATSAPP_ADMIN_NUMBERS
-        sync: false
+        value: "27685194675"
       - key: WHATSAPP_PHONE_NUMBER
         value: "27685194675"
       - key: WHATSAPP_PAIRING_CODE_ONLY
