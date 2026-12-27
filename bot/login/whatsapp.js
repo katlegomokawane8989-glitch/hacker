@@ -156,6 +156,9 @@ async function startWhatsApp() {
 	const admins = loadAdmins();
 	const { state, saveCreds } = await useMultiFileAuthState(authDirectory);
 	const pairingNumber = phoneNumber(process.env.WHATSAPP_PHONE_NUMBER);
+	const pairingCodeOnly = process.env.WHATSAPP_PAIRING_CODE_ONLY === "true";
+	if (pairingCodeOnly && !pairingNumber)
+		throw new Error("WHATSAPP_PHONE_NUMBER is required when WHATSAPP_PAIRING_CODE_ONLY=true");
 	if (pairingNumber && (pairingNumber.length < 7 || pairingNumber.length > 15))
 		throw new Error("WHATSAPP_PHONE_NUMBER must include a valid country code and phone number");
 	const socket = makeWASocket({
@@ -174,14 +177,26 @@ async function startWhatsApp() {
 					log.info("WHATSAPP", `Pairing code: ${code}`);
 				}
 				catch (err) {
-					log.err("WHATSAPP", "Could not generate a WhatsApp pairing code; use the QR code instead", err);
-					console.log("\nScan this QR code in WhatsApp > Linked devices > Link a device:\n");
-					qrcode.generate(qr, { small: true });
+					log.err(
+						"WHATSAPP",
+						pairingCodeOnly
+							? "Could not generate a WhatsApp pairing code"
+							: "Could not generate a WhatsApp pairing code; use the QR code instead",
+						err
+					);
+					if (!pairingCodeOnly) {
+						console.log("\nScan this QR code in WhatsApp > Linked devices > Link a device:\n");
+						qrcode.generate(qr, { small: true });
+					}
 				}
 			}
 			else if (!pairingNumber) {
-				console.log("\nScan this QR code in WhatsApp > Linked devices > Link a device:\n");
-				qrcode.generate(qr, { small: true });
+				if (pairingCodeOnly)
+					log.err("WHATSAPP", "Set WHATSAPP_PHONE_NUMBER to generate a pairing code");
+				else {
+					console.log("\nScan this QR code in WhatsApp > Linked devices > Link a device:\n");
+					qrcode.generate(qr, { small: true });
+				}
 			}
 		}
 
