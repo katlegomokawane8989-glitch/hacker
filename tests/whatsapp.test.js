@@ -12,7 +12,7 @@ global.utils = {
 };
 global.GoatBot = { config: { prefix: "-" } };
 
-const { handleMessage } = require("../bot/login/whatsapp");
+const { handleMessage, configuredPhoneNumber } = require("../bot/login/whatsapp");
 const normalizeMessageContent = message => message;
 
 function createSocket() {
@@ -24,6 +24,20 @@ function createSocket() {
 		}
 	};
 }
+
+test("WhatsApp pairing uses the configured number or the built-in fallback", () => {
+	const previous = process.env.WHATSAPP_PHONE_NUMBER;
+	delete process.env.WHATSAPP_PHONE_NUMBER;
+	assert.equal(configuredPhoneNumber(), "27685194675");
+
+	process.env.WHATSAPP_PHONE_NUMBER = "+27 68 519 4675";
+	assert.equal(configuredPhoneNumber(), "27685194675");
+
+	if (previous === undefined)
+		delete process.env.WHATSAPP_PHONE_NUMBER;
+	else
+		process.env.WHATSAPP_PHONE_NUMBER = previous;
+});
 
 test("a bare prefix replies with the menu reminder", async () => {
 	const socket = createSocket();

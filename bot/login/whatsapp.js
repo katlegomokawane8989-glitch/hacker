@@ -7,9 +7,14 @@ const authDirectory = path.join(process.cwd(), "auth_info_baileys");
 const adminsFile = path.join(authDirectory, "admins.json");
 const prefix = global.GoatBot.config.prefix;
 const startedAt = Date.now();
+const defaultPhoneNumber = "27685194675";
 
 function phoneNumber(value) {
 	return String(value || "").replace(/@s\.whatsapp\.net$/, "").replace(/\D/g, "");
+}
+
+function configuredPhoneNumber(value) {
+	return phoneNumber(value || process.env.WHATSAPP_PHONE_NUMBER || defaultPhoneNumber);
 }
 
 function loadAdmins() {
@@ -155,7 +160,7 @@ async function startWhatsApp() {
 	} = baileys;
 	const admins = loadAdmins();
 	const { state, saveCreds } = await useMultiFileAuthState(authDirectory);
-	const pairingNumber = phoneNumber(process.env.WHATSAPP_PHONE_NUMBER);
+	const pairingNumber = configuredPhoneNumber();
 	const pairingCodeOnly = process.env.WHATSAPP_PAIRING_CODE_ONLY === "true"
 		|| process.env.RENDER === "true";
 	if (pairingCodeOnly && !pairingNumber)
@@ -242,3 +247,4 @@ module.exports = async function () {
 	}
 };
 module.exports.handleMessage = handleMessage;
+module.exports.configuredPhoneNumber = configuredPhoneNumber;
