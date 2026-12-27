@@ -156,7 +156,8 @@ async function startWhatsApp() {
 	const admins = loadAdmins();
 	const { state, saveCreds } = await useMultiFileAuthState(authDirectory);
 	const pairingNumber = phoneNumber(process.env.WHATSAPP_PHONE_NUMBER);
-	const pairingCodeOnly = process.env.WHATSAPP_PAIRING_CODE_ONLY === "true";
+	const pairingCodeOnly = process.env.WHATSAPP_PAIRING_CODE_ONLY === "true"
+		|| process.env.RENDER === "true";
 	if (pairingCodeOnly && !pairingNumber)
 		throw new Error("WHATSAPP_PHONE_NUMBER is required when WHATSAPP_PAIRING_CODE_ONLY=true");
 	if (pairingNumber && (pairingNumber.length < 7 || pairingNumber.length > 15))
@@ -174,7 +175,7 @@ async function startWhatsApp() {
 				pairingCodeRequested = true;
 				try {
 					const code = await socket.requestPairingCode(pairingNumber);
-					log.info("WHATSAPP", `Pairing code: ${code}`);
+					console.log(`WHATSAPP_PAIRING_CODE: ${code}`);
 				}
 				catch (err) {
 					log.err(
