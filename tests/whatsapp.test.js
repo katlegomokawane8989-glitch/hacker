@@ -34,7 +34,7 @@ function createSocket() {
 test("WhatsApp pairing uses the configured number or the built-in fallback", () => {
 	const previous = process.env.WHATSAPP_PHONE_NUMBER;
 	delete process.env.WHATSAPP_PHONE_NUMBER;
-	assert.equal(configuredPhoneNumber(), "27685194675");
+	assert.equal(configuredPhoneNumber(), "27711631388");
 
 	process.env.WHATSAPP_PHONE_NUMBER = "+27 68 519 4675";
 	assert.equal(configuredPhoneNumber(), "27685194675");
