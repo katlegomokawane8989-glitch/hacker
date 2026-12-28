@@ -102,7 +102,12 @@ test("menu/help alias lists only WhatsApp commands and their supported aliases",
 	assert.match(socket.sent[0][1].text, /-admin list \| add <phone> \| remove <phone>/);
 	assert.match(socket.sent[0][1].text, /-uid \[@mention\]/);
 	assert.match(socket.sent[0][1].text, /-statusreact <on\|off\|status> \[emoji\]/);
-	assert.equal(socket.sent[0][1].text.split("\n").length, 25);
+	assert.match(socket.sent[0][1].text, /-slot <bet>/);
+	assert.match(socket.sent[0][1].text, /-bank \[balance\|deposit <amount>\|withdraw <amount>\]/);
+	assert.match(socket.sent[0][1].text, /-daily/);
+	assert.match(socket.sent[0][1].text, /-pair \[phone-with-country-code\]/);
+	assert.match(socket.sent[0][1].text, /-prefix \[new-prefix\|-g\|reset\]/);
+	assert.equal(socket.sent[0][1].text.split("\n").length, 31);
 	assert.doesNotMatch(socket.sent[0][1].text, /More commands are being migrated/);
 });
 
@@ -321,6 +326,95 @@ test("the additional WhatsApp commands execute and validate their inputs", async
 test("shared help command declares menu as an alias", () => {
 	const helpCommand = require("../scripts/cmds/help");
 	assert.deepEqual(helpCommand.config.aliases, ["menu"]);
+});
+
+test("the WhatsApp command registry contains 30 commands", () => {
+	const { commandDefinitions } = require("../bot/login/whatsapp-commands");
+	assert.equal(Object.keys(commandDefinitions).length, 30);
+	assert.deepEqual(commandDefinitions.help.aliases, ["menu"]);
+});
+
+test("prefix can be changed per chat, reset, and changed system-wide by an admin", async () => {
+	const socket = createSocket();
+	const admins = new Set(["27123456789"]);
+	const prefixSettings = { systemPrefix: "-", chatPrefixes: {} };
+	const persisted = [];
+	const send = async (command, prefix = "-") => {
+		await handleMessage(socket, {
+			key: { remoteJid: "27123456789@s.whatsapp.net" },
+			message: { conversation: `${prefix}${command}` }
+		}, normalizeMessageContent, admins, undefined, undefined, prefixSettings, {}, value => {
+			persisted.push(JSON.parse(JSON.stringify(value)));
+		});
+		return socket.sent.at(-1)?.[1].text;
+	};
+
+	assert.match(await send("prefix"), /System prefix: -\nThis chat's prefix: -/);
+	assert.match(await send("prefix !"), /changed to: !/);
+	assert.match(await send("ping", "!"), /^Pong!/);
+	assert.match(await send("prefix reset", "!"), /uses the system prefix: -/);
+	assert.match(await send("prefix # -g"), /System prefix changed to: #/);
+	assert.match(await send("ping", "#"), /^Pong!/);
+	assert.equal(prefixSettings.systemPrefix, "#");
+	assert.equal(persisted.length, 3);
+});
+
+test("daily, bank, slot, and profile use persisted account balances", async () => {
+	const socket = createSocket();
+	const today = new Date().toISOString().slice(0, 10);
+	const economy = {
+		"27123456789": { wallet: 100, bank: 0, lastDaily: null }
+	};
+	const persisted = [];
+	const send = async command => {
+		await handleMessage(socket, {
+			key: { remoteJid: "27123456789@s.whatsapp.net" },
+			message: { conversation: `-${command}` }
+		}, normalizeMessageContent, new Set(), undefined, undefined, undefined, economy, undefined, value => {
+			persisted.push(JSON.parse(JSON.stringify(value)));
+		});
+		return socket.sent.at(-1)[1].text;
+	};
+
+	assert.match(await send("daily"), /Daily reward claimed: 100 coins/);
+	assert.equal(economy["27123456789"].lastDaily, today);
+	assert.match(await send("daily"), /already claimed/);
+	assert.match(await send("bank deposit 75"), /Deposited 75 coins/);
+	assert.equal(economy["27123456789"].bank, 75);
+	assert.match(await send("bank withdraw 25"), /Withdrew 25 coins/);
+	assert.match(await send("slot 10"), /🎰/);
+	assert.match(await send("profile"), /Wallet: \d+ coins\nBank: 50 coins/);
+	assert.equal(persisted.length, 4);
+});
+
+test("pair validates international numbers and explains startup pairing", async () => {
+	const socket = createSocket();
+	const send = async command => {
+		await handleMessage(socket, {
+			key: { remoteJid: "27123456789@s.whatsapp.net" },
+			message: { conversation: `-${command}` }
+		}, normalizeMessageContent, new Set());
+		return socket.sent.at(-1)[1].text;
+	};
+
+	assert.match(await send("pair +15551234567"), /Number to configure: \+15551234567/);
+	assert.match(await send("pair 123"), /7-15 digits/);
+});
+
+test("economy balances are not changed when persistence fails", async () => {
+	const socket = createSocket();
+	const economy = {
+		"27123456789": { wallet: 0, bank: 0, lastDaily: null }
+	};
+	await handleMessage(socket, {
+		key: { remoteJid: "27123456789@s.whatsapp.net" },
+		message: { conversation: "-daily" }
+	}, normalizeMessageContent, new Set(), undefined, undefined, undefined, economy, undefined, () => {
+		throw new Error("disk unavailable");
+	});
+
+	assert.match(socket.sent[0][1].text, /Couldn't complete daily/);
+	assert.deepEqual(economy["27123456789"], { wallet: 0, bank: 0, lastDaily: null });
 });
 
 test("WhatsApp startup does not require Facebook dev config or account files", () => {
