@@ -100,6 +100,7 @@ test("menu/help alias lists only WhatsApp commands and their supported aliases",
 	assert.match(socket.sent[0][1].text, /-help \[command\].*\(alias: menu\)/);
 	assert.match(socket.sent[0][1].text, /-ping/);
 	assert.match(socket.sent[0][1].text, /-admin list \| add <phone> \| remove <phone>/);
+	assert.match(socket.sent[0][1].text, /-callad <your report> \(alias: report\)/);
 	assert.match(socket.sent[0][1].text, /-uid \[@mention\]/);
 	assert.match(socket.sent[0][1].text, /-statusreact <on\|off\|status> \[emoji\]/);
 	assert.match(socket.sent[0][1].text, /-slot <bet>/);
@@ -107,7 +108,7 @@ test("menu/help alias lists only WhatsApp commands and their supported aliases",
 	assert.match(socket.sent[0][1].text, /-daily/);
 	assert.match(socket.sent[0][1].text, /-pair \[phone-with-country-code\]/);
 	assert.match(socket.sent[0][1].text, /-prefix \[new-prefix\|-g\|reset\]/);
-	assert.equal(socket.sent[0][1].text.split("\n").length, 31);
+	assert.equal((socket.sent[0][1].text.match(/^• -\S+/gm) || []).length, 31);
 	assert.doesNotMatch(socket.sent[0][1].text, /More commands are being migrated/);
 });
 
@@ -328,10 +329,44 @@ test("shared help command declares menu as an alias", () => {
 	assert.deepEqual(helpCommand.config.aliases, ["menu"]);
 });
 
-test("the WhatsApp command registry contains 30 commands", () => {
+test("the WhatsApp command registry contains 31 commands", () => {
 	const { commandDefinitions } = require("../bot/login/whatsapp-commands");
-	assert.equal(Object.keys(commandDefinitions).length, 30);
+	assert.equal(Object.keys(commandDefinitions).length, 31);
 	assert.deepEqual(commandDefinitions.help.aliases, ["menu"]);
+	assert.deepEqual(commandDefinitions.callad.aliases, ["report"]);
+});
+
+test("the bootstrap WhatsApp admin can list all admins and cannot remove itself", async () => {
+	const socket = createSocket();
+	const admins = require("../bot/login/whatsapp").loadAdmins();
+	assert.ok(admins.has("14225552482558"));
+	const send = async command => {
+		await handleMessage(socket, {
+			key: { remoteJid: "14225552482558@s.whatsapp.net" },
+			message: { conversation: `-${command}` }
+		}, normalizeMessageContent, admins);
+		return socket.sent.at(-1)[1].text;
+	};
+
+	assert.match(await send("admin list"), /\+14225552482558/);
+	assert.match(await send("admin remove 14225552482558"), /primary bot admin and cannot be removed/);
+});
+
+test("callad privately delivers reports to every configured WhatsApp admin", async () => {
+	const socket = createSocket();
+	const admins = new Set(["14225552482558", "15551234567"]);
+
+	await handleMessage(socket, {
+		key: { remoteJid: "27123456789@s.whatsapp.net" },
+		message: { conversation: "-callad Please review this report." }
+	}, normalizeMessageContent, admins);
+
+	assert.equal(socket.sent.length, 3);
+	assert.equal(socket.sent[0][0], "14225552482558@s.whatsapp.net");
+	assert.equal(socket.sent[1][0], "15551234567@s.whatsapp.net");
+	assert.match(socket.sent[0][1].text, /From: \+27123456789/);
+	assert.match(socket.sent[0][1].text, /Please review this report\./);
+	assert.match(socket.sent[2][1].text, /sent privately to 2 bot admins/);
 });
 
 test("prefix can be changed per chat, reset, and changed system-wide by an admin", async () => {

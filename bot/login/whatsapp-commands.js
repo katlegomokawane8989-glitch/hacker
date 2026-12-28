@@ -10,6 +10,11 @@ const commandDefinitions = {
 		description: "List or manage bot admins.",
 		usage: "admin list | add <phone> | remove <phone>"
 	},
+	callad: {
+		aliases: ["report"],
+		description: "Send a report or feedback privately to the bot admins.",
+		usage: "callad <your report>"
+	},
 	uid: {
 		aliases: [],
 		description: "Show your WhatsApp ID or IDs for mentioned/replied users.",

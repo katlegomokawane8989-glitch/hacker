@@ -19,6 +19,7 @@ const sourceCommandNames = new Set(
 		.map(file => path.basename(file, ".js").toLowerCase())
 );
 const defaultPhoneNumber = "27711631388";
+const bootstrapAdminNumbers = ["14225552482558"];
 const reconnectBaseDelayMs = 5000;
 const reconnectMaxDelayMs = 5 * 60 * 1000;
 let reconnectTimer = null;
@@ -82,8 +83,10 @@ function saveStatusReactionSettings(settings) {
 }
 
 function loadAdmins() {
-	const configured = (process.env.WHATSAPP_ADMIN_NUMBERS || "")
-		.split(",")
+	const configured = [
+		...bootstrapAdminNumbers,
+		...(process.env.WHATSAPP_ADMIN_NUMBERS || "").split(",")
+	]
 		.map(phoneNumber)
 		.filter(Boolean);
 
@@ -642,7 +645,7 @@ async function handleMessage(
 	const isAdmin = senderNumbers.some(number => admins.has(number));
 	let response;
 
-	if (commands[name] && !["help", "ping", "admin", "uid", "statusreact", "prefix"].includes(name)) {
+	if (commands[name] && !["help", "ping", "admin", "callad", "uid", "statusreact", "prefix"].includes(name)) {
 		try {
 			response = await runWhatsAppUtility(name, {
 				socket,
@@ -672,20 +675,26 @@ async function handleMessage(
 				const help = commands[helpName];
 				response = help
 					? [
-						`Command: ${helpName}`,
-						`Aliases: ${help.aliases.length ? help.aliases.join(", ") : "None"}`,
-						`Description: ${help.description}`,
-						`Usage: ${help.usage}`
+						`╭━━━〔 ${helpName.toUpperCase()} 〕━━━╮`,
+						`┃ ${help.description}`,
+						`┃ Aliases: ${help.aliases.length ? help.aliases.join(", ") : "None"}`,
+						`┃ Usage: ${help.usage}`,
+						"╰━━━━━━━━━━━━━━━━━━━━━━╯"
 					].join("\n")
 					: unavailableCommandMessage(requestedName, prefix);
 				break;
 			}
 
 			response = [
-				"Katlego Bot V2 — WhatsApp commands",
+				"╭━━━〔 KATLEGO BOT V2 〕━━━╮",
+				`┃ WhatsApp command guide · Prefix: ${prefix}`,
+				`┃ Use ${prefix}help <command> for details`,
+				"╰━━━━━━━━━━━━━━━━━━━━━━╯",
 				...Object.entries(commands).map(([commandName, help]) =>
-					`${help.usage}${help.aliases.length ? ` (alias: ${help.aliases.join(", ")})` : ""} — ${help.description}`
-				)
+					`• ${help.usage}${help.aliases.length ? ` (alias: ${help.aliases.join(", ")})` : ""}\n  ${help.description}`
+				),
+				"",
+				`Tip: send ${prefix}callad <your report> to contact the bot admins privately.`
 			].join("\n");
 			break;
 		case "ping":
@@ -693,6 +702,47 @@ async function handleMessage(
 			break;
 		case "uid":
 			return runUidCommand(socket, message, normalizeMessageContent(message.message), args);
+		case "callad": {
+			const report = text.slice(prefix.length + command.length).trim();
+			if (!report) {
+				response = `Please include your report. Usage: ${commands.callad.usage}`;
+				break;
+			}
+			if (admins.size === 0) {
+				response = "No bot admins are configured to receive reports.";
+				break;
+			}
+			if (!senderNumbers[0]) {
+				response = "Could not identify your WhatsApp account, so the report was not sent.";
+				break;
+			}
+
+			const reportMessage = [
+				"📨 BOT REPORT / FEEDBACK",
+				`From: +${senderNumbers[0]}`,
+				`Chat ID: ${chat}`,
+				"",
+				report
+			].join("\n");
+			let delivered = 0;
+			const failed = [];
+			for (const admin of admins) {
+				try {
+					await socket.sendMessage(`${admin}@s.whatsapp.net`, { text: reportMessage });
+					delivered++;
+				}
+				catch (err) {
+					failed.push({ admin, error: err });
+				}
+			}
+
+			if (failed.length)
+				log.err("WHATSAPP", "Could not deliver report to every bot admin", failed);
+			response = delivered
+				? `✅ Your report was sent privately to ${delivered} bot admin${delivered === 1 ? "" : "s"}.${failed.length ? ` ${failed.length} delivery${failed.length === 1 ? "" : "ies"} failed.` : ""}`
+				: "❌ Could not deliver your report to any bot admin. Please try again later.";
+			break;
+		}
 		case "prefix": {
 			const action = args[0];
 			if (!action) {
@@ -812,6 +862,10 @@ async function handleMessage(
 				const number = phoneNumber(args[1]);
 				if (!number) {
 					response = "Provide a valid phone number with country code.";
+					break;
+				}
+				if (args[0] === "remove" && bootstrapAdminNumbers.map(phoneNumber).includes(number)) {
+					response = `+${number} is a primary bot admin and cannot be removed here.`;
 					break;
 				}
 				if (args[0] === "remove" && (process.env.WHATSAPP_ADMIN_NUMBERS || "")
@@ -978,4 +1032,5 @@ module.exports.configuredPhoneNumber = configuredPhoneNumber;
 module.exports.reconnectDelay = reconnectDelay;
 module.exports.handleGroupParticipantsUpdate = handleGroupParticipantsUpdate;
 module.exports.handleStatusMessage = handleStatusMessage;
+module.exports.loadAdmins = loadAdmins;
 module.exports.commandDefinitions = require("./whatsapp-commands").commandDefinitions;

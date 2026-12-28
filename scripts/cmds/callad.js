@@ -14,14 +14,14 @@ module.exports = {
         },
         category: "contacts admin",
         guide: {
-            fr: "📌 Usage : {pn} <votre message>",
-            en: "📌 Usage: {pn} <your message>"
+            fr: "📌 Usage : {pn} <votre message> (ou joignez un média)",
+            en: "📌 Usage: {pn} <your report> (or attach media)"
         }
     },
 
     langs: {
         fr: {
-            missingMessage: "❌ Veuillez écrire le message que vous souhaitez envoyer aux admins !",
+            missingMessage: "❌ Please add a message or attach media to your report.",
             sendByGroup: "\n- Envoyé depuis le groupe : %1\n- Thread ID : %2",
             sendByUser: "\n- Envoyé par l'utilisateur",
             content: "\n\n💬 Contenu du message :\n────────────────────────────\n%1\n────────────────────────────\n💡 Répondez à ce message pour envoyer un retour à l'utilisateur",
@@ -34,7 +34,7 @@ module.exports = {
             noAdmin: "⚠️ Actuellement, aucun administrateur n'est disponible."
         },
         en: {
-            missingMessage: "❌ Please enter the message you want to send to admin!",
+            missingMessage: "❌ Please add a message or attach media to your report.",
             sendByGroup: "\n- Sent from group: %1\n- Thread ID: %2",
             sendByUser: "\n- Sent from user",
             content: "\n\n💬 Message content:\n────────────────────────────\n%1\n────────────────────────────\n💡 Reply to this message to send feedback to the user",
@@ -51,14 +51,18 @@ module.exports = {
     onStart: async function ({ args, message, event, usersData, threadsData, api, commandName, getLang }) {
         const { config } = global.GoatBot;
 
-        if (!args[0]) return message.reply(getLang("missingMessage"));
+        const attachments = event.attachments || [];
+        const replyAttachments = event.messageReply?.attachments || [];
+        if (!args[0] && attachments.length === 0 && replyAttachments.length === 0) {
+            return message.reply(getLang("missingMessage"));
+        }
 
         const { senderID, threadID, isGroup } = event;
         if (config.adminBot.length === 0) return message.reply(getLang("noAdmin"));
 
         const senderName = await usersData.getName(senderID);
 
-        const msgHeader = "==📨️ APPEL ADMIN 📨️=="
+        const msgHeader = "📨 BOT REPORT / FEEDBACK"
             + `\n- Nom de l'utilisateur : ${senderName}`
             + `\n- ID de l'utilisateur : ${senderID}`
             + (isGroup ? getLang("sendByGroup", (await threadsData.get(threadID)).threadName, threadID) : getLang("sendByUser"));
@@ -70,7 +74,7 @@ module.exports = {
                 tag: senderName
             }],
             attachment: await getStreamsFromAttachment(
-                [...event.attachments, ...(event.messageReply?.attachments || [])]
+                [...attachments, ...replyAttachments]
                     .filter(item => mediaTypes.includes(item.type))
             )
         };
