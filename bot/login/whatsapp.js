@@ -622,8 +622,6 @@ async function handleMessage(
 	const prefix = prefixSettings.chatPrefixes[chat] || systemPrefix;
 	const commands = createWhatsAppCommands(prefix);
 	const text = messageText(message, normalizeMessageContent).trim();
-	if (message.key.fromMe && text !== prefix)
-		return;
 
 	if (text === prefix) {
 		await socket.sendMessage(chat, {
