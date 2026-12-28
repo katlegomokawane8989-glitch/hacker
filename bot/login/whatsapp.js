@@ -10,6 +10,12 @@ const adminsFile = path.join(authDirectory, "admins.json");
 const statusReactionFile = path.join(authDirectory, "status-reaction.json");
 const prefix = global.GoatBot.config.prefix;
 const startedAt = Date.now();
+const sourceCommandsDirectory = path.join(__dirname, "../../scripts/cmds");
+const sourceCommandNames = new Set(
+	fs.readdirSync(sourceCommandsDirectory)
+		.filter(file => file.endsWith(".js"))
+		.map(file => path.basename(file, ".js").toLowerCase())
+);
 const defaultPhoneNumber = "27685194675";
 const reconnectBaseDelayMs = 5000;
 const reconnectMaxDelayMs = 5 * 60 * 1000;
@@ -146,6 +152,13 @@ const whatsappAliases = new Map(
 
 function reconnectDelay(attempt) {
 	return Math.min(reconnectBaseDelayMs * (2 ** attempt), reconnectMaxDelayMs);
+}
+
+function unavailableCommandMessage(name) {
+	const menuReminder = `Send ${prefix}menu or ${prefix}help to see available WhatsApp commands.`;
+	if (sourceCommandNames.has(name))
+		return `The command "${name}" is not available on WhatsApp yet. ${menuReminder}`;
+	return `❌ Unknown WhatsApp command "${prefix}${name}". ${menuReminder}`;
 }
 
 function scheduleReconnect(startWhatsApp) {
@@ -599,7 +612,7 @@ async function handleMessage(
 
 	if (text === prefix) {
 		await socket.sendMessage(chat, {
-			text: `You have typed my prefix command. Send ${prefix}menu to see WhatsApp commands.`
+			text: `🦋 | you are now using goatbot v2 created by KATLEGO, please typed ${prefix}menu / ${prefix}help to see all commands`
 		}, { quoted: message });
 		return;
 	}
@@ -645,7 +658,7 @@ async function handleMessage(
 						`Description: ${help.description}`,
 						`Usage: ${help.usage}`
 					].join("\n")
-					: `That command is not available on WhatsApp. Send ${prefix}menu to see supported commands.`;
+					: unavailableCommandMessage(requestedName);
 				break;
 			}
 
@@ -743,7 +756,7 @@ async function handleMessage(
 		case "":
 			return;
 		default:
-			response = `That command is not available on WhatsApp. Send ${prefix}menu to see supported commands.`;
+			response = unavailableCommandMessage(inputName);
 	}
 
 	await socket.sendMessage(chat, { text: response }, { quoted: message });

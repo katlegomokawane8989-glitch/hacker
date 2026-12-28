@@ -52,7 +52,7 @@ test("WhatsApp reconnect delay backs off and caps at five minutes", () => {
 	assert.equal(reconnectDelay(10), 5 * 60 * 1000);
 });
 
-test("a bare prefix replies with the menu reminder", async () => {
+test("a bare prefix replies with the requested greeting and menu reminder", async () => {
 	const socket = createSocket();
 	const message = {
 		key: { remoteJid: "27123456789@s.whatsapp.net", fromMe: true },
@@ -62,7 +62,10 @@ test("a bare prefix replies with the menu reminder", async () => {
 	await handleMessage(socket, message, normalizeMessageContent, new Set());
 
 	assert.equal(socket.sent.length, 1);
-	assert.match(socket.sent[0][1].text, /-menu to see WhatsApp commands/);
+	assert.equal(
+		socket.sent[0][1].text,
+		"🦋 | you are now using goatbot v2 created by KATLEGO, please typed -menu / -help to see all commands"
+	);
 	assert.equal(socket.sent[0][2].quoted, message);
 });
 
@@ -118,6 +121,24 @@ test("help shows command details and unknown commands are not advertised as avai
 		message: { conversation: "-spotify" }
 	}, normalizeMessageContent, new Set());
 	assert.match(socket.sent[1][1].text, /not available on WhatsApp/);
+});
+
+test("unknown commands are clearly distinguished from known commands not yet ported to WhatsApp", async () => {
+	const socket = createSocket();
+	const message = { key: { remoteJid: "27123456789@s.whatsapp.net" } };
+
+	await handleMessage(socket, {
+		...message,
+		message: { conversation: "-tt" }
+	}, normalizeMessageContent, new Set());
+	assert.match(socket.sent[0][1].text, /Unknown WhatsApp command "-tt"/);
+	assert.match(socket.sent[0][1].text, /-menu or -help/);
+
+	await handleMessage(socket, {
+		...message,
+		message: { conversation: "-spotify" }
+	}, normalizeMessageContent, new Set());
+	assert.match(socket.sent[1][1].text, /not available on WhatsApp yet/);
 });
 
 test("uid returns WhatsApp JIDs for the sender and mentioned users", async () => {
