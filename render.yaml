@@ -17,6 +17,6 @@ services:
       - key: WHATSAPP_ADMIN_NUMBERS
         value: "27685194675"
       - key: WHATSAPP_PHONE_NUMBER
-        value: "27685194675"
+        value: "27711631388"
       - key: WHATSAPP_PAIRING_CODE_ONLY
         value: "true"

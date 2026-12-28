@@ -18,7 +18,7 @@ const sourceCommandNames = new Set(
 		.filter(file => file.endsWith(".js"))
 		.map(file => path.basename(file, ".js").toLowerCase())
 );
-const defaultPhoneNumber = "27685194675";
+const defaultPhoneNumber = "27711631388";
 const reconnectBaseDelayMs = 5000;
 const reconnectMaxDelayMs = 5 * 60 * 1000;
 let reconnectTimer = null;
