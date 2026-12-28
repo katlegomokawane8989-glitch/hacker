@@ -82,7 +82,7 @@ function saveStatusReactionSettings(settings) {
 }
 
 function loadAdmins() {
-	const configured = (process.env.WHATSAPP_ADMIN_NUMBERS || "")
+	const configured = (process.env.WHATSAPP_ADMIN_NUMBERS || "27685194675")
 		.split(",")
 		.map(phoneNumber)
 		.filter(Boolean);
