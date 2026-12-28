@@ -2,13 +2,15 @@ const fs = require("fs");
 const path = require("path");
 const qrcode = require("qrcode-terminal");
 const { log } = global.utils;
-const helpCommand = require("../../scripts/cmds/help.js");
 const uidCommand = require("../../scripts/cmds/uid.js");
+const { createWhatsAppCommands } = require("./whatsapp-commands");
 
 const authDirectory = path.join(process.cwd(), "auth_info_baileys");
 const adminsFile = path.join(authDirectory, "admins.json");
 const statusReactionFile = path.join(authDirectory, "status-reaction.json");
-const prefix = global.GoatBot.config.prefix;
+const prefixSettingsFile = path.join(authDirectory, "prefixes.json");
+const economyFile = path.join(authDirectory, "economy.json");
+const defaultPrefix = global.GoatBot.config.prefix;
 const startedAt = Date.now();
 const sourceCommandsDirectory = path.join(__dirname, "../../scripts/cmds");
 const sourceCommandNames = new Set(
@@ -21,140 +23,14 @@ const reconnectBaseDelayMs = 5000;
 const reconnectMaxDelayMs = 5 * 60 * 1000;
 let reconnectTimer = null;
 let reconnectAttempts = 0;
-
-const whatsappCommands = {
-	help: {
-		aliases: helpCommand.config.aliases || [],
-		description: "Show WhatsApp commands or details for one command.",
-		usage: `${prefix}help [command]`
-	},
-	ping: {
-		aliases: [],
-		description: "Check whether the bot is online.",
-		usage: `${prefix}ping`
-	},
-	admin: {
-		aliases: [],
-		description: "List or manage bot admins.",
-		usage: `${prefix}admin list | add <phone> | remove <phone>`
-	},
-	uid: {
-		aliases: [],
-		description: "Show your WhatsApp ID, or IDs for mentioned/replied users.",
-		usage: `${prefix}uid [@mention]`
-	},
-	about: {
-		aliases: [],
-		description: "Show bot and platform information.",
-		usage: `${prefix}about`
-	},
-	uptime: {
-		aliases: [],
-		description: "Show how long the bot has been online.",
-		usage: `${prefix}uptime`
-	},
-	time: {
-		aliases: [],
-		description: "Show the current time, optionally in an IANA time zone.",
-		usage: `${prefix}time [time-zone]`
-	},
-	date: {
-		aliases: [],
-		description: "Show today's date, optionally in an IANA time zone.",
-		usage: `${prefix}date [time-zone]`
-	},
-	calc: {
-		aliases: [],
-		description: "Calculate a basic arithmetic expression.",
-		usage: `${prefix}calc <expression>`
-	},
-	choose: {
-		aliases: [],
-		description: "Choose one option from a | separated list.",
-		usage: `${prefix}choose <option 1> | <option 2> | ...`
-	},
-	coin: {
-		aliases: [],
-		description: "Flip a coin.",
-		usage: `${prefix}coin`
-	},
-	dice: {
-		aliases: [],
-		description: "Roll dice, optionally with count and sides.",
-		usage: `${prefix}dice [count] [sides]`
-	},
-	reverse: {
-		aliases: [],
-		description: "Reverse text.",
-		usage: `${prefix}reverse <text>`
-	},
-	upper: {
-		aliases: [],
-		description: "Convert text to uppercase.",
-		usage: `${prefix}upper <text>`
-	},
-	lower: {
-		aliases: [],
-		description: "Convert text to lowercase.",
-		usage: `${prefix}lower <text>`
-	},
-	count: {
-		aliases: [],
-		description: "Count characters, words, and lines.",
-		usage: `${prefix}count <text>`
-	},
-	base64: {
-		aliases: [],
-		description: "Encode or decode UTF-8 text as Base64.",
-		usage: `${prefix}base64 <encode|decode> <text>`
-	},
-	groupinfo: {
-		aliases: [],
-		description: "Show information about the current WhatsApp group.",
-		usage: `${prefix}groupinfo`
-	},
-	members: {
-		aliases: [],
-		description: "List members of the current WhatsApp group.",
-		usage: `${prefix}members`
-	},
-	echo: {
-		aliases: [],
-		description: "Repeat the supplied text.",
-		usage: `${prefix}echo <text>`
-	},
-	poll: {
-		aliases: [],
-		description: "Create a group poll with | separated options.",
-		usage: `${prefix}poll <question> | <option 1> | <option 2> | ...`
-	},
-	joke: {
-		aliases: [],
-		description: "Get a short, family-friendly joke.",
-		usage: `${prefix}joke`
-	},
-	random: {
-		aliases: [],
-		description: "Generate a random integer between two bounds.",
-		usage: `${prefix}random [minimum] [maximum]`
-	},
-	statusreact: {
-		aliases: [],
-		description: "Enable or disable immediate reactions to new WhatsApp statuses.",
-		usage: `${prefix}statusreact <on|off|status> [emoji]`
-	}
-};
-const whatsappAliases = new Map(
-	Object.entries(whatsappCommands).flatMap(([name, command]) =>
-		command.aliases.map(alias => [alias.toLowerCase(), name])
-	)
-);
+const whatsappAliases = new Map(Object.entries(createWhatsAppCommands(defaultPrefix))
+	.flatMap(([name, command]) => command.aliases.map(alias => [alias.toLowerCase(), name])));
 
 function reconnectDelay(attempt) {
 	return Math.min(reconnectBaseDelayMs * (2 ** attempt), reconnectMaxDelayMs);
 }
 
-function unavailableCommandMessage(name) {
+function unavailableCommandMessage(name, prefix) {
 	const menuReminder = `Send ${prefix}menu or ${prefix}help to see available WhatsApp commands.`;
 	if (sourceCommandNames.has(name))
 		return `The command "${name}" is not available on WhatsApp yet. ${menuReminder}`;
@@ -224,6 +100,59 @@ function loadAdmins() {
 function saveAdmins(admins) {
 	fs.mkdirSync(authDirectory, { recursive: true });
 	fs.writeFileSync(adminsFile, `${JSON.stringify([...admins].sort(), null, 2)}\n`);
+}
+
+function loadPrefixSettings() {
+	if (!fs.existsSync(prefixSettingsFile))
+		return { systemPrefix: defaultPrefix, chatPrefixes: {} };
+	const settings = JSON.parse(fs.readFileSync(prefixSettingsFile, "utf8"));
+	if (typeof settings.systemPrefix !== "string" || !/^[^\s]{1,3}$/.test(settings.systemPrefix)
+		|| !settings.chatPrefixes || typeof settings.chatPrefixes !== "object"
+		|| Array.isArray(settings.chatPrefixes)
+		|| Object.values(settings.chatPrefixes).some(prefix =>
+			typeof prefix !== "string" || !/^[^\s]{1,3}$/.test(prefix)))
+		throw new Error(`${prefixSettingsFile} must contain a systemPrefix and chatPrefixes object`);
+	return settings;
+}
+
+function savePrefixSettings(settings) {
+	fs.mkdirSync(authDirectory, { recursive: true });
+	fs.writeFileSync(prefixSettingsFile, `${JSON.stringify(settings, null, 2)}\n`);
+}
+
+function loadEconomy() {
+	if (!fs.existsSync(economyFile))
+		return {};
+	const economy = JSON.parse(fs.readFileSync(economyFile, "utf8"));
+	if (!economy || typeof economy !== "object" || Array.isArray(economy))
+		throw new Error(`${economyFile} must contain a JSON object`);
+	for (const [user, account] of Object.entries(economy)) {
+		if (!account || !Number.isSafeInteger(account.wallet) || account.wallet < 0
+			|| !Number.isSafeInteger(account.bank) || account.bank < 0
+			|| (account.lastDaily !== null && typeof account.lastDaily !== "string"))
+			throw new Error(`${economyFile} contains an invalid account for ${user}`);
+	}
+	return economy;
+}
+
+function saveEconomy(economy) {
+	fs.mkdirSync(authDirectory, { recursive: true });
+	fs.writeFileSync(economyFile, `${JSON.stringify(economy, null, 2)}\n`);
+}
+
+function getEconomyAccount(economy, userId) {
+	if (!userId)
+		throw new Error("Could not determine your WhatsApp user ID.");
+	if (!economy[userId])
+		economy[userId] = { wallet: 0, bank: 0, lastDaily: null };
+	return economy[userId];
+}
+
+function updateEconomyAccount(economy, userId, updates, persistEconomy) {
+	const account = { ...getEconomyAccount(economy, userId), ...updates };
+	persistEconomy({ ...economy, [userId]: account });
+	economy[userId] = account;
+	return account;
 }
 
 function messageText(message, normalizeMessageContent) {
@@ -460,16 +389,19 @@ function calculate(expression) {
 	return result;
 }
 
-function requireText(text, commandName) {
+function requireText(text, commandName, commands) {
 	if (!text)
-		throw new Error(`Usage: ${whatsappCommands[commandName].usage}`);
+		throw new Error(`Usage: ${commands[commandName].usage}`);
 	if (text.length > 3000)
 		throw new Error("Please keep the input under 3,000 characters.");
 	return text;
 }
 
-async function runWhatsAppUtility(name, { socket, chat, args, argumentText }) {
+async function runWhatsAppUtility(name, {
+	socket, chat, args, argumentText, userId, economy, prefix, persistEconomy
+}) {
 	const text = argumentText.trim();
+	const commands = createWhatsAppCommands(prefix);
 	switch (name) {
 		case "about":
 			return `Goat Bot V2 ${require("../../package.json").version}\nPlatform: WhatsApp`;
@@ -495,9 +427,9 @@ async function runWhatsAppUtility(name, { socket, chat, args, argumentText }) {
 		case "calc":
 			return String(calculate(text));
 		case "choose": {
-			const options = requireText(text, name).split("|").map(option => option.trim()).filter(Boolean);
+			const options = requireText(text, name, commands).split("|").map(option => option.trim()).filter(Boolean);
 			if (options.length < 2)
-				throw new Error(`Provide at least two options separated by |. Usage: ${whatsappCommands.choose.usage}`);
+				throw new Error(`Provide at least two options separated by |. Usage: ${commands.choose.usage}`);
 			return `I choose: ${options[Math.floor(Math.random() * options.length)]}`;
 		}
 		case "coin":
@@ -507,24 +439,24 @@ async function runWhatsAppUtility(name, { socket, chat, args, argumentText }) {
 			const sides = args[1] === undefined ? 6 : Number(args[1]);
 			if (!Number.isInteger(count) || count < 1 || count > 20
 				|| !Number.isInteger(sides) || sides < 2 || sides > 1000)
-				throw new Error(`Use 1-20 dice and 2-1000 sides. Usage: ${whatsappCommands.dice.usage}`);
+				throw new Error(`Use 1-20 dice and 2-1000 sides. Usage: ${commands.dice.usage}`);
 			const rolls = Array.from({ length: count }, () => Math.floor(Math.random() * sides) + 1);
 			return `Rolls: ${rolls.join(", ")}\nTotal: ${rolls.reduce((sum, roll) => sum + roll, 0)}`;
 		}
 		case "reverse":
-			return [...requireText(text, name)].reverse().join("");
+			return [...requireText(text, name, commands)].reverse().join("");
 		case "upper":
-			return requireText(text, name).toLocaleUpperCase();
+			return requireText(text, name, commands).toLocaleUpperCase();
 		case "lower":
-			return requireText(text, name).toLocaleLowerCase();
+			return requireText(text, name, commands).toLocaleLowerCase();
 		case "count": {
-			const input = requireText(text, name);
+			const input = requireText(text, name, commands);
 			const words = input.match(/\S+/g) || [];
 			return `Characters: ${[...input].length}\nWords: ${words.length}\nLines: ${input.split(/\r\n|\r|\n/).length}`;
 		}
 		case "base64": {
 			const [operation, ...parts] = args;
-			const input = requireText(parts.join(" "), name);
+			const input = requireText(parts.join(" "), name, commands);
 			if (operation === "encode")
 				return Buffer.from(input, "utf8").toString("base64");
 			if (operation === "decode") {
@@ -537,7 +469,7 @@ async function runWhatsAppUtility(name, { socket, chat, args, argumentText }) {
 					throw new Error("That is not valid UTF-8 Base64 text.");
 				}
 			}
-			throw new Error(`Usage: ${whatsappCommands.base64.usage}`);
+			throw new Error(`Usage: ${commands.base64.usage}`);
 		}
 		case "groupinfo":
 		case "members": {
@@ -563,14 +495,14 @@ async function runWhatsAppUtility(name, { socket, chat, args, argumentText }) {
 			return `Group members (${participants.length}):\n${memberList.join("\n")}`;
 		}
 		case "echo":
-			return requireText(text, name);
+			return requireText(text, name, commands);
 		case "poll": {
 			if (!chat.endsWith("@g.us"))
 				throw new Error("Polls can only be created in a WhatsApp group.");
-			const [question, ...options] = requireText(text, name).split("|").map(part => part.trim());
+			const [question, ...options] = requireText(text, name, commands).split("|").map(part => part.trim());
 			const uniqueOptions = [...new Set(options.filter(Boolean))];
 			if (!question || uniqueOptions.length < 2 || uniqueOptions.length > 12)
-				throw new Error(`Provide a question and 2-12 unique options separated by |. Usage: ${whatsappCommands.poll.usage}`);
+				throw new Error(`Provide a question and 2-12 unique options separated by |. Usage: ${commands.poll.usage}`);
 			await socket.sendMessage(chat, {
 				poll: { name: question, values: uniqueOptions, selectableCount: 1 }
 			});
@@ -586,8 +518,84 @@ async function runWhatsAppUtility(name, { socket, chat, args, argumentText }) {
 			const min = args[0] === undefined ? 1 : Number(args[0]);
 			const max = args[1] === undefined ? 100 : Number(args[1]);
 			if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min > max || max - min > 1_000_000_000)
-				throw new Error(`Provide integer bounds with a maximum range of 1,000,000,000. Usage: ${whatsappCommands.random.usage}`);
+				throw new Error(`Provide integer bounds with a maximum range of 1,000,000,000. Usage: ${commands.random.usage}`);
 			return String(Math.floor(Math.random() * (max - min + 1)) + min);
+		}
+		case "bank": {
+			const account = getEconomyAccount(economy, userId);
+			const operation = (args[0] || "balance").toLowerCase();
+			if (operation === "balance")
+				return `Wallet: ${account.wallet} coins\nBank: ${account.bank} coins`;
+			const amount = Number(args[1]);
+			if (!["deposit", "withdraw"].includes(operation)
+				|| !Number.isSafeInteger(amount) || amount <= 0)
+				throw new Error(`Usage: ${commands.bank.usage}`);
+			let wallet = account.wallet;
+			let bank = account.bank;
+			if (operation === "deposit") {
+				if (wallet < amount)
+					throw new Error(`Not enough coins in your wallet. Wallet: ${wallet}.`);
+				if (!Number.isSafeInteger(bank + amount))
+					throw new Error("That deposit would exceed the bank balance limit.");
+				wallet -= amount;
+				bank += amount;
+			}
+			else {
+				if (bank < amount)
+					throw new Error(`Not enough coins in your bank. Bank: ${bank}.`);
+				if (!Number.isSafeInteger(wallet + amount))
+					throw new Error("That withdrawal would exceed the wallet balance limit.");
+				bank -= amount;
+				wallet += amount;
+			}
+			const updatedAccount = updateEconomyAccount(economy, userId, { wallet, bank }, persistEconomy);
+			return `${operation === "deposit" ? "Deposited" : "Withdrew"} ${amount} coins.\nWallet: ${updatedAccount.wallet}\nBank: ${updatedAccount.bank}`;
+		}
+		case "daily": {
+			const account = getEconomyAccount(economy, userId);
+			const today = new Date().toISOString().slice(0, 10);
+			if (account.lastDaily === today)
+				return "You already claimed today's 100 coins. Come back after 00:00 UTC.";
+			if (!Number.isSafeInteger(account.wallet + 100))
+				throw new Error("Your wallet has reached its balance limit.");
+			const updatedAccount = updateEconomyAccount(economy, userId, {
+				wallet: account.wallet + 100,
+				lastDaily: today
+			}, persistEconomy);
+			return `Daily reward claimed: 100 coins.\nWallet: ${updatedAccount.wallet}`;
+		}
+		case "slot": {
+			const bet = Number(args[0]);
+			if (!Number.isSafeInteger(bet) || bet <= 0)
+				throw new Error(`Enter a positive whole-number bet. Usage: ${commands.slot.usage}`);
+			const account = getEconomyAccount(economy, userId);
+			if (account.wallet < bet)
+				throw new Error(`Not enough coins in your wallet. Wallet: ${account.wallet}.`);
+			const symbols = ["🍒", "🍋", "🔔", "⭐", "💎"];
+			const reels = Array.from({ length: 3 }, () => symbols[Math.floor(Math.random() * symbols.length)]);
+			const triple = reels[0] === reels[1] && reels[1] === reels[2];
+			const pair = !triple && (reels[0] === reels[1] || reels[0] === reels[2] || reels[1] === reels[2]);
+			const winnings = triple ? bet * 5 : pair ? bet * 2 : 0;
+			if (!Number.isSafeInteger(winnings) || !Number.isSafeInteger(account.wallet - bet + winnings))
+				throw new Error("That bet is too large. Try a smaller amount.");
+			const updatedAccount = updateEconomyAccount(economy, userId, {
+				wallet: account.wallet - bet + winnings
+			}, persistEconomy);
+			return `🎰 ${reels.join(" | ")}\n${triple ? `Jackpot! Won ${winnings} coins.` : pair ? `Pair! Won ${winnings} coins.` : `No match. Lost ${bet} coins.`}\nWallet: ${updatedAccount.wallet}`;
+		}
+		case "profile": {
+			const account = getEconomyAccount(economy, userId);
+			return `WhatsApp user: ${userId}\nWallet: ${account.wallet} coins\nBank: ${account.bank} coins`;
+		}
+		case "pair": {
+			if (args.length > 1 || (args[0] && !/^\+?\d{7,15}$/.test(args[0])))
+				throw new Error("Enter a phone number with country code using 7-15 digits.");
+			return [
+				"To link a WhatsApp account, set WHATSAPP_PHONE_NUMBER to your number with country code, then restart the bot.",
+				"On startup, copy WHATSAPP_PAIRING_CODE from the private server logs and enter it in WhatsApp: Settings → Linked devices → Link a device → Link with phone number instead.",
+				args[0] ? `Number to configure: +${phoneNumber(args[0])}` : "Example: WHATSAPP_PHONE_NUMBER=15551234567",
+				"Pairing codes are private. Never share them. This command does not link or change accounts while the bot is running."
+			].join("\n");
 		}
 		default:
 			return undefined;
@@ -600,12 +608,19 @@ async function handleMessage(
 	normalizeMessageContent,
 	admins,
 	statusSettings = { enabled: false, emoji: "❤️" },
-	persistStatusSettings = saveStatusReactionSettings
+	persistStatusSettings = saveStatusReactionSettings,
+	prefixSettings = { systemPrefix: defaultPrefix, chatPrefixes: {} },
+	economy = {},
+	persistPrefixSettings = savePrefixSettings,
+	persistEconomy = saveEconomy
 ) {
 	const chat = message.key.remoteJid;
 	if (!chat || message.message?.protocolMessage)
 		return;
 
+	const systemPrefix = prefixSettings.systemPrefix || defaultPrefix;
+	const prefix = prefixSettings.chatPrefixes[chat] || systemPrefix;
+	const commands = createWhatsAppCommands(prefix);
 	const text = messageText(message, normalizeMessageContent).trim();
 	if (message.key.fromMe && text !== prefix)
 		return;
@@ -627,13 +642,17 @@ async function handleMessage(
 	const isAdmin = senderNumbers.some(number => admins.has(number));
 	let response;
 
-	if (whatsappCommands[name] && !["help", "ping", "admin", "uid", "statusreact"].includes(name)) {
+	if (commands[name] && !["help", "ping", "admin", "uid", "statusreact", "prefix"].includes(name)) {
 		try {
 			response = await runWhatsAppUtility(name, {
 				socket,
 				chat,
 				args,
-				argumentText: text.slice(prefix.length + command.length)
+				argumentText: text.slice(prefix.length + command.length),
+				userId: senderNumbers[0],
+				economy,
+				prefix,
+				persistEconomy
 			});
 			if (response !== null && response !== undefined)
 				await socket.sendMessage(chat, { text: response }, { quoted: message });
@@ -650,7 +669,7 @@ async function handleMessage(
 			if (args[0]) {
 				const requestedName = args[0].toLowerCase();
 				const helpName = whatsappAliases.get(requestedName) || requestedName;
-				const help = whatsappCommands[helpName];
+				const help = commands[helpName];
 				response = help
 					? [
 						`Command: ${helpName}`,
@@ -658,13 +677,13 @@ async function handleMessage(
 						`Description: ${help.description}`,
 						`Usage: ${help.usage}`
 					].join("\n")
-					: unavailableCommandMessage(requestedName);
+					: unavailableCommandMessage(requestedName, prefix);
 				break;
 			}
 
 			response = [
 				"Katlego Bot V2 — WhatsApp commands",
-				...Object.entries(whatsappCommands).map(([commandName, help]) =>
+				...Object.entries(commands).map(([commandName, help]) =>
 					`${help.usage}${help.aliases.length ? ` (alias: ${help.aliases.join(", ")})` : ""} — ${help.description}`
 				)
 			].join("\n");
@@ -674,6 +693,66 @@ async function handleMessage(
 			break;
 		case "uid":
 			return runUidCommand(socket, message, normalizeMessageContent(message.message), args);
+		case "prefix": {
+			const action = args[0];
+			if (!action) {
+				response = `System prefix: ${systemPrefix}\nThis chat's prefix: ${prefix}`;
+				break;
+			}
+			if (action === "reset" && args.length === 1) {
+				try {
+					const nextSettings = {
+						...prefixSettings,
+						chatPrefixes: { ...prefixSettings.chatPrefixes }
+					};
+					delete nextSettings.chatPrefixes[chat];
+					persistPrefixSettings(nextSettings);
+					prefixSettings.chatPrefixes = nextSettings.chatPrefixes;
+					response = `This chat now uses the system prefix: ${systemPrefix}`;
+				}
+				catch (err) {
+					log.err("WHATSAPP", "Could not save chat prefix", err);
+					response = "Could not save the chat prefix. Check the bot's session directory permissions.";
+				}
+				break;
+			}
+			const setSystemPrefix = args[1] === "-g";
+			if (args.length > (setSystemPrefix ? 2 : 1)
+				|| !/^[^\s]{1,3}$/.test(action)
+				|| ["reset", "-g"].includes(action)) {
+				response = `Usage: ${commands.prefix.usage}\nUse 1-3 non-space characters for a prefix.`;
+				break;
+			}
+			if (setSystemPrefix && !isAdmin) {
+				response = "Only a configured bot admin can change the system prefix.";
+				break;
+			}
+			try {
+				const nextSettings = {
+					...prefixSettings,
+					chatPrefixes: { ...prefixSettings.chatPrefixes }
+				};
+				if (setSystemPrefix) {
+					nextSettings.systemPrefix = action;
+				}
+				else {
+					nextSettings.chatPrefixes[chat] = action;
+				}
+				persistPrefixSettings(nextSettings);
+				prefixSettings.systemPrefix = nextSettings.systemPrefix;
+				prefixSettings.chatPrefixes = nextSettings.chatPrefixes;
+				if (setSystemPrefix)
+					global.GoatBot.config.prefix = action;
+				response = setSystemPrefix
+					? `System prefix changed to: ${action}`
+					: `This chat's prefix changed to: ${action}`;
+			}
+			catch (err) {
+				log.err("WHATSAPP", "Could not save prefix settings", err);
+				response = "Could not save the prefix. Check the bot's session directory permissions.";
+			}
+			break;
+		}
 		case "statusreact": {
 			if (!isAdmin) {
 				response = "Only a configured bot admin can change automatic status reactions.";
@@ -686,17 +765,17 @@ async function handleMessage(
 				break;
 			}
 			if (!["on", "off"].includes(action)) {
-				response = `Usage: ${whatsappCommands.statusreact.usage}`;
+				response = `Usage: ${commands.statusreact.usage}`;
 				break;
 			}
 			if (action === "off" && args.length > 1) {
-				response = `Usage: ${whatsappCommands.statusreact.usage}`;
+				response = `Usage: ${commands.statusreact.usage}`;
 				break;
 			}
 
 			const emoji = action === "on" ? args.slice(1).join("") : "";
 			if (action === "on" && emoji && !isSingleEmoji(emoji)) {
-				response = "Choose a single emoji, for example: -statusreact on ❤️";
+				response = `Choose a single emoji, for example: ${prefix}statusreact on ❤️`;
 				break;
 			}
 			const nextSettings = {
@@ -751,12 +830,12 @@ async function handleMessage(
 				break;
 			}
 
-			response = `Usage: ${whatsappCommands.admin.usage}`;
+			response = `Usage: ${commands.admin.usage}`;
 			break;
 		case "":
 			return;
 		default:
-			response = unavailableCommandMessage(inputName);
+			response = unavailableCommandMessage(inputName, prefix);
 	}
 
 	await socket.sendMessage(chat, { text: response }, { quoted: message });
@@ -772,6 +851,9 @@ async function startWhatsApp() {
 	} = baileys;
 	const admins = loadAdmins();
 	const statusSettings = loadStatusReactionSettings();
+	const prefixSettings = loadPrefixSettings();
+	const economy = loadEconomy();
+	global.GoatBot.config.prefix = prefixSettings.systemPrefix;
 	const reactedStatusIds = new Set();
 	const { state, saveCreds } = await useMultiFileAuthState(authDirectory);
 	const pairingNumber = configuredPhoneNumber();
@@ -847,7 +929,16 @@ async function startWhatsApp() {
 					continue;
 				}
 				if (type === "notify")
-					await handleMessage(socket, message, normalizeMessageContent, admins, statusSettings);
+					await handleMessage(
+						socket,
+						message,
+						normalizeMessageContent,
+						admins,
+						statusSettings,
+						saveStatusReactionSettings,
+						prefixSettings,
+						economy
+					);
 			}
 			catch (err) {
 				log.err(
@@ -887,3 +978,4 @@ module.exports.configuredPhoneNumber = configuredPhoneNumber;
 module.exports.reconnectDelay = reconnectDelay;
 module.exports.handleGroupParticipantsUpdate = handleGroupParticipantsUpdate;
 module.exports.handleStatusMessage = handleStatusMessage;
+module.exports.commandDefinitions = require("./whatsapp-commands").commandDefinitions;
