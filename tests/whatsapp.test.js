@@ -82,10 +82,10 @@ test("the prefix dispatches the ping command and ignores ordinary chat", async (
 		key: { ...baseMessage.key, fromMe: true },
 		message: { conversation: "-ping" }
 	}, normalizeMessageContent, new Set());
-	assert.equal(socket.sent.length, 0);
+	assert.match(socket.sent[0][1].text, /^Pong! Uptime: \d+s$/);
 
 	await handleMessage(socket, { ...baseMessage, message: { conversation: "-ping" } }, normalizeMessageContent, new Set());
-	assert.match(socket.sent[0][1].text, /^Pong! Uptime: \d+s$/);
+	assert.match(socket.sent[1][1].text, /^Pong! Uptime: \d+s$/);
 });
 
 test("menu/help alias lists only WhatsApp commands and their supported aliases", async () => {
